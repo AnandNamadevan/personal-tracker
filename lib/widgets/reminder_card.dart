@@ -98,7 +98,7 @@ class ReminderCard extends StatelessWidget {
   String? _relativeHint() {
     if (!reminder.active) return null;
     final now = DateTime.now();
-    final next = _nextOccurrence(now);
+    final next = reminder.nextOccurrence(now);
     if (next == null) return 'Overdue';
     final diff = next.difference(now);
     if (diff.inMinutes < 1) return 'now';
@@ -113,50 +113,6 @@ class ReminderCard extends StatelessWidget {
     if (diff.inDays < 7) return 'in ${diff.inDays}d';
     if (diff.inDays < 365) return 'in ${(diff.inDays / 7).round()}w';
     return 'in ${(diff.inDays / 365).round()}y';
-  }
-
-  DateTime? _nextOccurrence(DateTime now) {
-    final h = reminder.dateTime.hour, m = reminder.dateTime.minute;
-    switch (reminder.type) {
-      case ReminderType.once:
-        return reminder.dateTime.isAfter(now) ? reminder.dateTime : null;
-      case ReminderType.everyNDays:
-        var d = reminder.dateTime;
-        final step = Duration(days: reminder.intervalDays ?? 1);
-        while (!d.isAfter(now)) {
-          d = d.add(step);
-        }
-        return d;
-      case ReminderType.daily:
-        var d = DateTime(now.year, now.month, now.day, h, m);
-        if (!d.isAfter(now)) d = d.add(const Duration(days: 1));
-        return d;
-      case ReminderType.weekly:
-        var d = DateTime(now.year, now.month, now.day, h, m);
-        while (d.weekday != (reminder.weekday ?? 1) || !d.isAfter(now)) {
-          d = d.add(const Duration(days: 1));
-        }
-        return d;
-      case ReminderType.birthday:
-        final bd = reminder.dateTime;
-        var d = DateTime(now.year, bd.month, bd.day, h, m);
-        if (!d.isAfter(now)) d = DateTime(now.year + 1, bd.month, bd.day, h, m);
-        return d;
-      case ReminderType.monthly:
-        final targetDay = reminder.dateTime.day;
-        int clamp(int year, int month) {
-          final last = DateTime(year, month + 1, 0).day;
-          return targetDay > last ? last : targetDay;
-        }
-
-        var d = DateTime(now.year, now.month, clamp(now.year, now.month), h, m);
-        if (!d.isAfter(now)) {
-          final nm = now.month == 12 ? 1 : now.month + 1;
-          final ny = now.month == 12 ? now.year + 1 : now.year;
-          d = DateTime(ny, nm, clamp(ny, nm), h, m);
-        }
-        return d;
-    }
   }
 
   IconData _iconFor(ReminderType type) {

@@ -41,6 +41,53 @@ class Reminder {
     this.intervalDays,
   });
 
+  /// The next wall-clock time this reminder should fire at or after [now].
+  /// Null for a one-time reminder whose moment has already passed.
+  DateTime? nextOccurrence(DateTime now) {
+    final h = dateTime.hour, m = dateTime.minute;
+    switch (type) {
+      case ReminderType.once:
+        return dateTime.isAfter(now) ? dateTime : null;
+      case ReminderType.everyNDays:
+        var d = dateTime;
+        final step = Duration(days: intervalDays ?? 1);
+        while (!d.isAfter(now)) {
+          d = d.add(step);
+        }
+        return d;
+      case ReminderType.daily:
+        var d = DateTime(now.year, now.month, now.day, h, m);
+        if (!d.isAfter(now)) d = d.add(const Duration(days: 1));
+        return d;
+      case ReminderType.weekly:
+        var d = DateTime(now.year, now.month, now.day, h, m);
+        while (d.weekday != (weekday ?? 1) || !d.isAfter(now)) {
+          d = d.add(const Duration(days: 1));
+        }
+        return d;
+      case ReminderType.birthday:
+        var d = DateTime(now.year, dateTime.month, dateTime.day, h, m);
+        if (!d.isAfter(now)) {
+          d = DateTime(now.year + 1, dateTime.month, dateTime.day, h, m);
+        }
+        return d;
+      case ReminderType.monthly:
+        final targetDay = dateTime.day;
+        int clamp(int year, int month) {
+          final last = DateTime(year, month + 1, 0).day;
+          return targetDay > last ? last : targetDay;
+        }
+
+        var d = DateTime(now.year, now.month, clamp(now.year, now.month), h, m);
+        if (!d.isAfter(now)) {
+          final nm = now.month == 12 ? 1 : now.month + 1;
+          final ny = now.month == 12 ? now.year + 1 : now.year;
+          d = DateTime(ny, nm, clamp(ny, nm), h, m);
+        }
+        return d;
+    }
+  }
+
   /// Plain-map form for JSON backup/restore.
   Map<String, dynamic> toJson() => {
         'id': id,

@@ -7,6 +7,8 @@ import '../services/nlp_parser.dart';
 import '../services/notification_service.dart';
 import '../services/reminder_categories.dart';
 import '../services/reminder_repository.dart';
+import '../services/shared_text_service.dart';
+import '../services/today_widget_service.dart';
 import '../services/weekly_summary_service.dart';
 import '../widgets/add_birthday_sheet.dart';
 import '../widgets/confirm_reminder_sheet.dart';
@@ -22,7 +24,8 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
+class _HomeScreenState extends State<HomeScreen>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late final TabController _reminderTabs;
   late final TabController _trackerTabs;
   final TextEditingController _inputController = TextEditingController();
@@ -40,9 +43,23 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         if (mounted) setState(() {});
       });
     _trackerTabs = TabController(length: 3, vsync: this);
+    WidgetsBinding.instance.addObserver(this);
+    _repo.listenable().addListener(_refreshWidget);
     _checkNotificationPermission();
     _topUpRepeats();
     WeeklySummaryService.maybeShow();
+    _checkSharedText();
+    TodayWidgetService.refresh();
+  }
+
+  void _refreshWidget() => TodayWidgetService.refresh();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkSharedText();
+      _topUpRepeats();
+    }
   }
 
   /// Roll any past-due "every N days" reminders forward and re-schedule them.
@@ -55,6 +72,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _repo.listenable().removeListener(_refreshWidget);
     _reminderTabs.dispose();
     _trackerTabs.dispose();
     _inputController.dispose();
@@ -87,8 +106,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   Future<void> _handleSubmit() async {
     final text = _inputController.text.trim();
     if (text.isEmpty) return;
+    final saved = await _createFromText(text, _composeType);
+    if (saved) {
+      _inputController.clear();
+      if (mounted) FocusScope.of(context).unfocus();
+    }
+  }
 
-    final type = _composeType;
+  /// Run the parse → confirm sheet → save flow for [text]. Returns true if a
+  /// reminder was actually created. Shared by the compose bar and the
+  /// Android "share text into the app" entry point.
+  Future<bool> _createFromText(String text, ReminderType type) async {
     final parsed = switch (type) {
       ReminderType.once => NlpParser.parseOnce(text),
       ReminderType.weekly => NlpParser.parseWeekly(text),
@@ -98,13 +126,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ReminderType.birthday => NlpParser.parseOnce(text),
     };
 
-    if (!mounted) return;
+    if (!mounted) return false;
     final confirmed = await showConfirmReminderSheet(
       context: context,
       type: type,
       parsed: parsed,
     );
-    if (confirmed == null) return;
+    if (confirmed == null) return false;
 
     final reminder = Reminder(
       id: _uuid.v4(),
@@ -121,12 +149,20 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
     await _repo.put(reminder);
     await _trySchedule(reminder);
+    if (mounted) _toast('Reminder saved');
+    return true;
+  }
 
-    _inputController.clear();
-    if (mounted) {
-      FocusScope.of(context).unfocus();
-      _toast('Reminder saved');
-    }
+  /// If another app shared text into us, drop the user on the Reminders tab
+  /// with the confirm sheet open on that text.
+  Future<void> _checkSharedText() async {
+    final text = await SharedTextService.consume();
+    if (text == null || !mounted) return;
+    setState(() {
+      _section = 0;
+      _reminderTabs.index = 0;
+    });
+    await _createFromText(text, ReminderType.once);
   }
 
   /// Type a phrase like "friday 5pm" / "tomorrow 9am" / "in 3 days" to move an
