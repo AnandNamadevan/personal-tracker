@@ -9,19 +9,23 @@ class BirthdayData {
   final String name;
   final int month;
   final int day;
+  final int hour;
+  final int minute;
   final bool isAlarm;
 
   BirthdayData({
     required this.name,
     required this.month,
     required this.day,
+    this.hour = 9,
+    this.minute = 0,
     this.isAlarm = true,
   });
 }
 
-/// Bottom sheet for adding or editing a birthday: just a name and a month/day
-/// (no natural-language parsing needed here, and no year — reminders repeat
-/// every year regardless of birth year). Fires at 9:00 AM by default.
+/// Bottom sheet for adding or editing a birthday: a name, a month/day and a
+/// time of day (no natural-language parsing needed here, and no year —
+/// reminders repeat every year regardless of birth year). Defaults to 9:00 AM.
 Future<BirthdayData?> showAddBirthdaySheet(BuildContext context,
     {BirthdayData? initial}) {
   return showModalBottomSheet<BirthdayData>(
@@ -43,6 +47,7 @@ class _AddBirthdaySheet extends StatefulWidget {
 class _AddBirthdaySheetState extends State<_AddBirthdaySheet> {
   late final TextEditingController _nameController;
   late DateTime _date;
+  late TimeOfDay _time;
   late bool _isAlarm;
 
   @override
@@ -53,6 +58,9 @@ class _AddBirthdaySheetState extends State<_AddBirthdaySheet> {
     _date = init == null
         ? DateTime.now()
         : DateTime(2000, init.month, init.day);
+    _time = init == null
+        ? const TimeOfDay(hour: 9, minute: 0)
+        : TimeOfDay(hour: init.hour, minute: init.minute);
     _isAlarm = init?.isAlarm ?? true;
   }
 
@@ -73,6 +81,11 @@ class _AddBirthdaySheetState extends State<_AddBirthdaySheet> {
     if (picked != null) setState(() => _date = picked);
   }
 
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(context: context, initialTime: _time);
+    if (picked != null) setState(() => _time = picked);
+  }
+
   void _confirm() {
     final name = _nameController.text.trim();
     if (name.isEmpty) return;
@@ -81,6 +94,8 @@ class _AddBirthdaySheetState extends State<_AddBirthdaySheet> {
         name: name,
         month: _date.month,
         day: _date.day,
+        hour: _time.hour,
+        minute: _time.minute,
         isAlarm: _isAlarm,
       ),
     );
@@ -117,6 +132,12 @@ class _AddBirthdaySheetState extends State<_AddBirthdaySheet> {
             onPressed: _pickDate,
             icon: const Icon(Icons.calendar_today),
             label: Text('${_date.day} ${_monthNames[_date.month - 1]}'),
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _pickTime,
+            icon: const Icon(Icons.access_time),
+            label: Text(_time.format(context)),
           ),
           const SizedBox(height: 12),
           SwitchListTile(

@@ -120,6 +120,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           name: reminder.title,
           month: reminder.dateTime.month,
           day: reminder.dateTime.day,
+          hour: reminder.dateTime.hour,
+          minute: reminder.dateTime.minute,
           isAlarm: reminder.isAlarm,
         ),
       );
@@ -127,7 +129,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       reminder
         ..title = data.name
         ..rawText = '🎂 Happy Birthday, ${data.name}!'
-        ..dateTime = DateTime(2000, data.month, data.day, 9, 0)
+        ..dateTime = DateTime(2000, data.month, data.day, data.hour, data.minute)
         ..isAlarm = data.isAlarm;
       await _repo.put(reminder);
       await NotificationService.instance.cancel(reminder.notificationId);
@@ -170,7 +172,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       id: _uuid.v4(),
       title: data.name,
       rawText: '🎂 Happy Birthday, ${data.name}!',
-      dateTime: DateTime(2000, data.month, data.day, 9, 0),
+      dateTime: DateTime(2000, data.month, data.day, data.hour, data.minute),
       type: ReminderType.birthday,
       notificationId: _repo.nextNotificationId(),
       isAlarm: data.isAlarm,
