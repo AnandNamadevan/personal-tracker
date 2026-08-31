@@ -1,0 +1,66 @@
+import 'package:flutter/foundation.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+
+import '../models/reminder.dart';
+
+/// Local persistence for reminders, backed by Hive (pure Dart, no native DB).
+class ReminderRepository {
+  ReminderRepository._();
+  static final ReminderRepository instance = ReminderRepository._();
+
+  static const _boxName = 'reminders';
+  static const _metaBoxName = 'reminder_meta';
+
+  late Box<Reminder> _box;
+  late Box _metaBox;
+
+  Future<void> init() async {
+    _box = await Hive.openBox<Reminder>(_boxName);
+    _metaBox = await Hive.openBox(_metaBoxName);
+  }
+
+  /// Android notification IDs must be 32-bit ints; keep a simple counter
+  /// so every reminder gets a stable, unique one.
+  int nextNotificationId() {
+    final current = _metaBox.get('notifCounter', defaultValue: 1000) as int;
+    final next = current + 1;
+    _metaBox.put('notifCounter', next);
+    return next;
+  }
+
+  ValueListenable<Box<Reminder>> listenable() => _box.listenable();
+
+  List<Reminder> getByType(ReminderType type) {
+    final items = _box.values.where((r) => r.type == type).toList();
+    if (type == ReminderType.weekly) {
+      items.sort((a, b) {
+        final wa = a.weekday ?? 0;
+        final wb = b.weekday ?? 0;
+        if (wa != wb) return wa.compareTo(wb);
+        final ma = a.dateTime.hour * 60 + a.dateTime.minute;
+        final mb = b.dateTime.hour * 60 + b.dateTime.minute;
+        return ma.compareTo(mb);
+      });
+    } else if (type == ReminderType.daily) {
+      items.sort((a, b) {
+        final ma = a.dateTime.hour * 60 + a.dateTime.minute;
+        final mb = b.dateTime.hour * 60 + b.dateTime.minute;
+        return ma.compareTo(mb);
+      });
+    } else if (type == ReminderType.birthday) {
+      items.sort((a, b) {
+        if (a.dateTime.month != b.dateTime.month) {
+          return a.dateTime.month.compareTo(b.dateTime.month);
+        }
+        return a.dateTime.day.compareTo(b.dateTime.day);
+      });
+    } else {
+      items.sort((a, b) => a.dateTime.compareTo(b.dateTime));
+    }
+    return items;
+  }
+
+  Future<void> put(Reminder reminder) => _box.put(reminder.id, reminder);
+
+  Future<void> delete(String id) => _box.delete(id);
+}

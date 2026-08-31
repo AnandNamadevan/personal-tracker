@@ -1,0 +1,84 @@
+import 'package:hive/hive.dart';
+
+/// A one-off reminder fires once at [dateTime].
+/// A weekly reminder repeats every week on [weekday] at the time-of-day
+/// encoded in [dateTime].
+/// A daily reminder repeats every day at the time-of-day encoded in
+/// [dateTime] (weekday is unused).
+/// A birthday reminder repeats every year on the month/day encoded in
+/// [dateTime], at the time-of-day also encoded in [dateTime].
+/// New values must be appended at the end — the index is what's persisted.
+enum ReminderType { once, weekly, daily, birthday }
+
+class Reminder {
+  final String id;
+  String title;
+  String rawText;
+  DateTime dateTime;
+  ReminderType type;
+  int? weekday; // DateTime.monday..DateTime.sunday, only set when type == weekly
+  bool active;
+  final int notificationId;
+  bool isAlarm; // if true, rings/vibrates on a loop like an alarm or call
+
+  Reminder({
+    required this.id,
+    required this.title,
+    required this.rawText,
+    required this.dateTime,
+    required this.type,
+    required this.notificationId,
+    this.weekday,
+    this.active = true,
+    this.isAlarm = true,
+  });
+}
+
+/// Hand-written Hive adapter (no build_runner/codegen required).
+class ReminderAdapter extends TypeAdapter<Reminder> {
+  @override
+  final int typeId = 0;
+
+  @override
+  Reminder read(BinaryReader reader) {
+    final numFields = reader.readByte();
+    final fields = <int, dynamic>{
+      for (int i = 0; i < numFields; i++) reader.readByte(): reader.read(),
+    };
+    return Reminder(
+      id: fields[0] as String,
+      title: fields[1] as String,
+      rawText: fields[2] as String,
+      dateTime: DateTime.fromMillisecondsSinceEpoch(fields[3] as int),
+      type: ReminderType.values[fields[4] as int],
+      weekday: fields[5] as int?,
+      active: fields[6] as bool,
+      notificationId: fields[7] as int,
+      isAlarm: fields[8] as bool? ?? true,
+    );
+  }
+
+  @override
+  void write(BinaryWriter writer, Reminder obj) {
+    writer
+      ..writeByte(9)
+      ..writeByte(0)
+      ..write(obj.id)
+      ..writeByte(1)
+      ..write(obj.title)
+      ..writeByte(2)
+      ..write(obj.rawText)
+      ..writeByte(3)
+      ..write(obj.dateTime.millisecondsSinceEpoch)
+      ..writeByte(4)
+      ..write(obj.type.index)
+      ..writeByte(5)
+      ..write(obj.weekday)
+      ..writeByte(6)
+      ..write(obj.active)
+      ..writeByte(7)
+      ..write(obj.notificationId)
+      ..writeByte(8)
+      ..write(obj.isAlarm);
+  }
+}
