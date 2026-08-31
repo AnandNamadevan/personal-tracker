@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/reminder.dart';
+import '../services/reminder_categories.dart';
 
 const List<String> _weekdayNames = [
   'Monday',
@@ -54,6 +55,7 @@ class ReminderCard extends StatelessWidget {
   final ValueChanged<bool> onActiveChanged;
   final VoidCallback onDelete;
   final VoidCallback? onEdit;
+  final VoidCallback? onReschedule;
 
   const ReminderCard({
     super.key,
@@ -61,6 +63,7 @@ class ReminderCard extends StatelessWidget {
     required this.onActiveChanged,
     required this.onDelete,
     this.onEdit,
+    this.onReschedule,
   });
 
   String get _schedule {
@@ -76,6 +79,14 @@ class ReminderCard extends StatelessWidget {
         return '${d.day} ${_monthNames[d.month - 1]} · $timeStr';
       case ReminderType.monthly:
         return 'Monthly on the ${_ordinal(reminder.dateTime.day)} · $timeStr';
+      case ReminderType.everyNDays:
+        final n = reminder.intervalDays ?? 1;
+        final every = n == 7
+            ? 'week'
+            : n == 14
+                ? '2 weeks'
+                : '$n days';
+        return 'Every $every · $timeStr';
       case ReminderType.once:
         final d = reminder.dateTime;
         return '${d.day} ${_monthNames[d.month - 1]} ${d.year} · $timeStr';
@@ -109,6 +120,13 @@ class ReminderCard extends StatelessWidget {
     switch (reminder.type) {
       case ReminderType.once:
         return reminder.dateTime.isAfter(now) ? reminder.dateTime : null;
+      case ReminderType.everyNDays:
+        var d = reminder.dateTime;
+        final step = Duration(days: reminder.intervalDays ?? 1);
+        while (!d.isAfter(now)) {
+          d = d.add(step);
+        }
+        return d;
       case ReminderType.daily:
         var d = DateTime(now.year, now.month, now.day, h, m);
         if (!d.isAfter(now)) d = d.add(const Duration(days: 1));
@@ -151,6 +169,8 @@ class ReminderCard extends StatelessWidget {
         return Icons.today_outlined;
       case ReminderType.monthly:
         return Icons.calendar_month_outlined;
+      case ReminderType.everyNDays:
+        return Icons.autorenew;
       case ReminderType.birthday:
         return Icons.cake_outlined;
     }
@@ -162,6 +182,9 @@ class ReminderCard extends StatelessWidget {
     final hint = _relativeHint();
     final overdue = hint == 'Overdue';
     final dim = !reminder.active;
+    final catColor = reminder.category == null
+        ? null
+        : categoryColor(reminder.category, scheme);
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
@@ -189,10 +212,16 @@ class ReminderCard extends StatelessWidget {
                     radius: 20,
                     backgroundColor: overdue
                         ? scheme.errorContainer
-                        : scheme.secondaryContainer,
+                        : catColor != null
+                            ? catColor.withValues(alpha: 0.22)
+                            : scheme.secondaryContainer,
                     foregroundColor: overdue
                         ? scheme.onErrorContainer
-                        : scheme.onSecondaryContainer,
+                        : catColor != null
+                            ? Color.alphaBlend(
+                                catColor.withValues(alpha: 0.9),
+                                scheme.onSurface)
+                            : scheme.onSecondaryContainer,
                     child: Icon(_iconFor(reminder.type), size: 20),
                   ),
                   const SizedBox(width: 14),
@@ -217,9 +246,22 @@ class ReminderCard extends StatelessWidget {
                         const SizedBox(height: 3),
                         Row(
                           children: [
+                            if (catColor != null) ...[
+                              Container(
+                                width: 8,
+                                height: 8,
+                                margin: const EdgeInsets.only(right: 6),
+                                decoration: BoxDecoration(
+                                  color: catColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            ],
                             Flexible(
                               child: Text(
-                                _schedule,
+                                catColor != null
+                                    ? '${reminder.category} · $_schedule'
+                                    : _schedule,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context)
@@ -274,6 +316,7 @@ class ReminderCard extends StatelessWidget {
                           tooltip: 'More',
                           onSelected: (v) {
                             if (v == 'edit') onEdit?.call();
+                            if (v == 'reschedule') onReschedule?.call();
                             if (v == 'delete') onDelete();
                           },
                           itemBuilder: (context) => [
@@ -284,6 +327,15 @@ class ReminderCard extends StatelessWidget {
                                   contentPadding: EdgeInsets.zero,
                                   leading: Icon(Icons.edit_outlined),
                                   title: Text('Edit'),
+                                ),
+                              ),
+                            if (onReschedule != null)
+                              const PopupMenuItem(
+                                value: 'reschedule',
+                                child: ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(Icons.schedule_outlined),
+                                  title: Text('Reschedule…'),
                                 ),
                               ),
                             const PopupMenuItem(

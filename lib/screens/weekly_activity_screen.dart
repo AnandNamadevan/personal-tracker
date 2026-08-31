@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/activity_csv_export.dart';
 import '../services/activity_repository.dart';
+import '../services/tracker_templates.dart';
 
 const List<String> _weekdayShortNames = [
   'Mon',
@@ -177,6 +178,18 @@ class _ActivityViewState extends State<ActivityView> {
     );
     if (result != null && result.name.trim().isNotEmpty) {
       await _repo.addColumn(result.name.trim(), type: result.type);
+    }
+  }
+
+  Future<void> _applyTemplate(TrackerTemplate template) async {
+    final added = template.columns
+        .where((c) => !_repo.columns.contains(c.name))
+        .length;
+    await template.applyTo(_repo);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Added $added column(s) from ${template.name}')),
+      );
     }
   }
 
@@ -361,19 +374,40 @@ class _ActivityViewState extends State<ActivityView> {
               ),
             Expanded(
               child: columns.isEmpty
-                  ? Center(
+                  ? SingleChildScrollView(
                       child: Padding(
                         padding: const EdgeInsets.all(32),
-                        child: Text(
-                          _editable
-                              ? 'No columns yet.\nTap + above to add one, e.g. '
-                                  '"Morning food" or "Morning food %".'
-                              : 'No columns yet.\nAdd one from Week Log first.',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodyMedium
-                              ?.copyWith(color: Theme.of(context).hintColor),
+                        child: Column(
+                          children: [
+                            Text(
+                              _editable
+                                  ? 'No columns yet.\nTap + above to add one, '
+                                      'or start from a template:'
+                                  : 'No columns yet.\nAdd one from Week Log first.',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(
+                                      color: Theme.of(context).hintColor),
+                            ),
+                            if (_editable) ...[
+                              const SizedBox(height: 20),
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 10,
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  for (final t in kTrackerTemplates)
+                                    ActionChip(
+                                      avatar: Icon(t.icon, size: 18),
+                                      label: Text(t.name),
+                                      onPressed: () => _applyTemplate(t),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     )

@@ -5,7 +5,9 @@ import '../models/reminder.dart';
 import '../services/activity_repository.dart';
 import '../services/nlp_parser.dart';
 import '../services/notification_service.dart';
+import '../services/reminder_categories.dart';
 import '../services/reminder_repository.dart';
+import '../services/weekly_summary_service.dart';
 import '../widgets/add_birthday_sheet.dart';
 import '../widgets/confirm_reminder_sheet.dart';
 import '../widgets/reminder_card.dart';
@@ -33,12 +35,22 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _reminderTabs = TabController(length: 4, vsync: this)
+    _reminderTabs = TabController(length: 5, vsync: this)
       ..addListener(() {
         if (mounted) setState(() {});
       });
     _trackerTabs = TabController(length: 3, vsync: this);
     _checkNotificationPermission();
+    _topUpRepeats();
+    WeeklySummaryService.maybeShow();
+  }
+
+  /// Roll any past-due "every N days" reminders forward and re-schedule them.
+  Future<void> _topUpRepeats() async {
+    final moved = await _repo.advanceOverdueRepeats(DateTime.now());
+    for (final r in moved) {
+      await _trySchedule(r);
+    }
   }
 
   @override
@@ -63,6 +75,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return ReminderType.daily;
       case 3:
         return ReminderType.monthly;
+      case 4:
+        return ReminderType.everyNDays;
       default:
         return ReminderType.once;
     }
@@ -80,6 +94,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ReminderType.weekly => NlpParser.parseWeekly(text),
       ReminderType.daily => NlpParser.parseDaily(text),
       ReminderType.monthly => NlpParser.parseMonthly(text),
+      ReminderType.everyNDays => NlpParser.parseOnce(text),
       ReminderType.birthday => NlpParser.parseOnce(text),
     };
 
@@ -100,6 +115,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       weekday: confirmed.weekday,
       notificationId: _repo.nextNotificationId(),
       isAlarm: confirmed.isAlarm,
+      category: confirmed.category,
+      intervalDays: confirmed.intervalDays,
     );
 
     await _repo.put(reminder);
@@ -110,6 +127,70 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       FocusScope.of(context).unfocus();
       _toast('Reminder saved');
     }
+  }
+
+  /// Type a phrase like "friday 5pm" / "tomorrow 9am" / "in 3 days" to move an
+  /// existing reminder without opening the full editor.
+  Future<void> _rescheduleReminder(Reminder reminder) async {
+    final controller = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Reschedule "${reminder.title}"'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textCapitalization: TextCapitalization.none,
+          decoration: InputDecoration(
+            hintText: switch (reminder.type) {
+              ReminderType.weekly => 'e.g. friday 6pm',
+              ReminderType.daily => 'e.g. 7:30am',
+              ReminderType.monthly => 'e.g. 15th 9am',
+              _ => 'e.g. friday 5pm, tomorrow, in 3 days',
+            },
+          ),
+          onSubmitted: (_) => Navigator.pop(context, controller.text),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text),
+              child: const Text('Move')),
+        ],
+      ),
+    );
+    if (text == null || text.trim().isEmpty) return;
+    final t = text.trim();
+
+    switch (reminder.type) {
+      case ReminderType.weekly:
+        final p = NlpParser.parseWeekly(t);
+        reminder
+          ..weekday = p.weekday ?? reminder.weekday
+          ..dateTime = DateTime(2000, 1, 1, p.dateTime.hour, p.dateTime.minute);
+      case ReminderType.daily:
+        final p = NlpParser.parseDaily(t);
+        reminder.dateTime =
+            DateTime(2000, 1, 1, p.dateTime.hour, p.dateTime.minute);
+      case ReminderType.monthly:
+        final p = NlpParser.parseMonthly(t);
+        reminder.dateTime = DateTime(
+            2000, 1, p.dateTime.day, p.dateTime.hour, p.dateTime.minute);
+      case ReminderType.birthday:
+        final p = NlpParser.parseOnce(t);
+        reminder.dateTime = DateTime(2000, p.dateTime.month, p.dateTime.day,
+            p.dateTime.hour, p.dateTime.minute);
+      case ReminderType.once:
+      case ReminderType.everyNDays:
+        reminder.dateTime = NlpParser.parseOnce(t).dateTime;
+    }
+
+    await _repo.put(reminder);
+    await NotificationService.instance.cancel(reminder.notificationId);
+    if (reminder.active) await _trySchedule(reminder);
+    if (mounted) _toast('Rescheduled');
   }
 
   Future<void> _editReminder(Reminder reminder) async {
@@ -149,6 +230,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       parsed: parsed,
       isEdit: true,
       initialIsAlarm: reminder.isAlarm,
+      initialCategory: reminder.category,
+      initialIntervalDays: reminder.intervalDays,
     );
     if (confirmed == null) return;
 
@@ -156,7 +239,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ..title = confirmed.title
       ..dateTime = confirmed.dateTime
       ..weekday = confirmed.weekday
-      ..isAlarm = confirmed.isAlarm;
+      ..isAlarm = confirmed.isAlarm
+      ..category = confirmed.category
+      ..intervalDays = confirmed.intervalDays ?? reminder.intervalDays;
     await _repo.put(reminder);
 
     await NotificationService.instance.cancel(reminder.notificationId);
@@ -201,6 +286,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return NotificationService.instance.scheduleDaily(reminder);
       case ReminderType.monthly:
         return NotificationService.instance.scheduleMonthly(reminder);
+      case ReminderType.everyNDays:
+        return NotificationService.instance.scheduleEveryNDays(reminder);
       case ReminderType.birthday:
         return NotificationService.instance.scheduleBirthday(reminder);
     }
@@ -268,6 +355,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   Tab(text: 'Weekly'),
                   Tab(text: 'Daily'),
                   Tab(text: 'Monthly'),
+                  Tab(text: 'Repeating'),
                 ],
               )
             : _section == 1
@@ -342,6 +430,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   onToggle: _toggleActive,
                   onDelete: _deleteReminder,
                   onEdit: _editReminder,
+                  onReschedule: _rescheduleReminder,
                 ),
               ],
             ),
@@ -380,25 +469,36 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   repo: _repo,
                   onToggle: _toggleActive,
                   onDelete: _deleteReminder,
-                  onEdit: _editReminder),
+                  onEdit: _editReminder,
+                  onReschedule: _rescheduleReminder),
               _ReminderList(
                   type: ReminderType.weekly,
                   repo: _repo,
                   onToggle: _toggleActive,
                   onDelete: _deleteReminder,
-                  onEdit: _editReminder),
+                  onEdit: _editReminder,
+                  onReschedule: _rescheduleReminder),
               _ReminderList(
                   type: ReminderType.daily,
                   repo: _repo,
                   onToggle: _toggleActive,
                   onDelete: _deleteReminder,
-                  onEdit: _editReminder),
+                  onEdit: _editReminder,
+                  onReschedule: _rescheduleReminder),
               _ReminderList(
                   type: ReminderType.monthly,
                   repo: _repo,
                   onToggle: _toggleActive,
                   onDelete: _deleteReminder,
-                  onEdit: _editReminder),
+                  onEdit: _editReminder,
+                  onReschedule: _rescheduleReminder),
+              _ReminderList(
+                  type: ReminderType.everyNDays,
+                  repo: _repo,
+                  onToggle: _toggleActive,
+                  onDelete: _deleteReminder,
+                  onEdit: _editReminder,
+                  onReschedule: _rescheduleReminder),
             ],
           ),
         ),
@@ -409,6 +509,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ReminderType.weekly => 'e.g. every monday 9am gym',
             ReminderType.daily => 'e.g. every day 9am take medicine',
             ReminderType.monthly => 'e.g. 1st 10am pay rent',
+            ReminderType.everyNDays => 'e.g. water plants 8am',
             ReminderType.birthday => '',
           },
           examples: switch (_composeType) {
@@ -428,6 +529,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ReminderType.monthly => const [
                 '1st 10am pay rent',
                 '15th 9am pay bills',
+              ],
+            ReminderType.everyNDays => const [
+                'water plants 8am',
+                'change bedsheet 9am',
               ],
             ReminderType.birthday => const [],
           },
@@ -453,12 +558,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
 /// A reminder list for one [type]. One-time reminders are grouped by when
 /// they fire (Overdue / Today / Tomorrow / …); recurring ones stay flat.
-class _ReminderList extends StatelessWidget {
+/// A category filter row appears when more than one category is in use.
+class _ReminderList extends StatefulWidget {
   final ReminderType type;
   final ReminderRepository repo;
   final Future<void> Function(Reminder, bool) onToggle;
   final Future<void> Function(Reminder) onDelete;
   final Future<void> Function(Reminder) onEdit;
+  final Future<void> Function(Reminder) onReschedule;
 
   const _ReminderList({
     required this.type,
@@ -466,18 +573,39 @@ class _ReminderList extends StatelessWidget {
     required this.onToggle,
     required this.onDelete,
     required this.onEdit,
+    required this.onReschedule,
   });
+
+  @override
+  State<_ReminderList> createState() => _ReminderListState();
+}
+
+class _ReminderListState extends State<_ReminderList> {
+  // null = show all; '' = show only uncategorized; otherwise a category name.
+  String? _filter;
 
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder(
-      valueListenable: repo.listenable(),
+      valueListenable: widget.repo.listenable(),
       builder: (context, box, _) {
-        final items = repo.getByType(type);
-        if (items.isEmpty) return _EmptyState(type: type);
+        final all = widget.repo.getByType(widget.type);
+        if (all.isEmpty) return _EmptyState(type: widget.type);
+
+        final usedCategories = {
+          for (final r in all) r.category ?? '',
+        };
+        final showFilter = usedCategories.length > 1;
+        if (_filter != null && !usedCategories.contains(_filter)) {
+          _filter = null; // a filtered category disappeared
+        }
+
+        final items = _filter == null
+            ? all
+            : all.where((r) => (r.category ?? '') == _filter).toList();
 
         final children = <Widget>[];
-        if (type == ReminderType.once) {
+        if (widget.type == ReminderType.once) {
           for (final group in _groupOnce(items)) {
             children.add(_SectionHeader(group.label));
             for (final r in group.items) {
@@ -490,19 +618,61 @@ class _ReminderList extends StatelessWidget {
           }
         }
 
-        return ListView(
-          padding: const EdgeInsets.only(top: 8, bottom: 96),
-          children: children,
+        return Column(
+          children: [
+            if (showFilter) _filterRow(usedCategories),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.only(top: 8, bottom: 96),
+                children: children,
+              ),
+            ),
+          ],
         );
       },
     );
   }
 
+  Widget _filterRow(Set<String> used) {
+    final ordered = [
+      for (final c in kReminderCategories)
+        if (used.contains(c)) c,
+      if (used.contains('')) '',
+    ];
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilterChip(
+              label: const Text('All'),
+              selected: _filter == null,
+              onSelected: (_) => setState(() => _filter = null),
+            ),
+          ),
+          for (final c in ordered)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilterChip(
+                label: Text(c.isEmpty ? 'None' : c),
+                selected: _filter == c,
+                onSelected: (_) => setState(() => _filter = c),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _card(Reminder r) => ReminderCard(
         reminder: r,
-        onActiveChanged: (v) => onToggle(r, v),
-        onDelete: () => onDelete(r),
-        onEdit: () => onEdit(r),
+        onActiveChanged: (v) => widget.onToggle(r, v),
+        onDelete: () => widget.onDelete(r),
+        onEdit: () => widget.onEdit(r),
+        onReschedule: () => widget.onReschedule(r),
       );
 
   List<_ReminderGroup> _groupOnce(List<Reminder> items) {
@@ -595,6 +765,11 @@ class _EmptyState extends StatelessWidget {
           Icons.calendar_month_outlined,
           'No monthly reminders',
           'Type something like "1st 10am pay rent" below.'
+        ),
+      ReminderType.everyNDays => (
+          Icons.autorenew,
+          'No repeating reminders',
+          'Type a reminder, then pick "every 2 days", "every week", etc.'
         ),
       ReminderType.birthday => (
           Icons.cake_outlined,

@@ -11,6 +11,8 @@ class SettingsRepository {
   static const _boxName = 'settings';
   static const _themeModeKey = 'themeMode';
   static const _appLockKey = 'appLock';
+  static const _weeklySummaryKey = 'weeklySummary';
+  static const _lastWeeklySummaryKey = 'lastWeeklySummary'; // epoch ms of week Monday
 
   late Box _box;
 
@@ -39,6 +41,21 @@ class SettingsRepository {
 
   Future<void> setAppLockEnabled(bool value) =>
       _box.put(_appLockKey, value);
+
+  /// Show a computed "logged N/7 days" tracker summary once a week.
+  bool get weeklySummaryEnabled =>
+      _box.get(_weeklySummaryKey, defaultValue: false) as bool;
+
+  Future<void> setWeeklySummaryEnabled(bool value) =>
+      _box.put(_weeklySummaryKey, value);
+
+  DateTime? get lastWeeklySummary {
+    final ms = _box.get(_lastWeeklySummaryKey) as int?;
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  Future<void> setLastWeeklySummary(DateTime weekMonday) =>
+      _box.put(_lastWeeklySummaryKey, weekMonday.millisecondsSinceEpoch);
 
   // ---- backup / restore ----
 

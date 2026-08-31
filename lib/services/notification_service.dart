@@ -161,6 +161,29 @@ class NotificationService {
     );
   }
 
+  /// "Every N days" has no native recurrence — schedule the next fire as a
+  /// one-off. [Reminder.dateTime] already holds that next time; it's advanced
+  /// by the app on open (see ReminderRepository.advanceOverdueRepeats).
+  Future<void> scheduleEveryNDays(Reminder reminder) async {
+    final now = tz.TZDateTime.now(tz.local);
+    var scheduled = tz.TZDateTime.from(reminder.dateTime, tz.local);
+    final step = Duration(days: reminder.intervalDays ?? 1);
+    while (scheduled.isBefore(now)) {
+      scheduled = scheduled.add(step);
+    }
+    await _plugin.zonedSchedule(
+      reminder.notificationId,
+      reminder.title,
+      reminder.rawText,
+      scheduled,
+      _detailsFor(reminder),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      payload: _payloadFor(reminder),
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+    );
+  }
+
   Future<void> scheduleWeekly(Reminder reminder) async {
     final next = _nextWeekdayOccurrence(
       reminder.weekday!,
@@ -304,6 +327,8 @@ class NotificationService {
         return scheduleBirthday(reminder);
       case ReminderType.monthly:
         return scheduleMonthly(reminder);
+      case ReminderType.everyNDays:
+        return scheduleEveryNDays(reminder);
     }
   }
 
@@ -362,6 +387,20 @@ class NotificationService {
       payload: payload,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
+    );
+  }
+
+  /// Post a notification immediately (used for the computed weekly summary).
+  Future<void> showNow(int id, String title, String body) {
+    return _plugin.show(
+      id,
+      title,
+      body,
+      const NotificationDetails(
+        android: _normalAndroidDetails,
+        iOS: DarwinNotificationDetails(),
+      ),
+      payload: jsonEncode({'t': title, 'b': body, 'a': false}),
     );
   }
 

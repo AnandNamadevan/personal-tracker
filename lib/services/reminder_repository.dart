@@ -86,4 +86,29 @@ class ReminderRepository {
   Future<void> put(Reminder reminder) => _box.put(reminder.id, reminder);
 
   Future<void> delete(String id) => _box.delete(id);
+
+  /// "Every N days" reminders store their next fire time in [Reminder.dateTime]
+  /// and have no OS-level recurrence. Call this on app open to roll any that
+  /// have already passed forward to their next future occurrence; returns the
+  /// ones that moved so the caller can re-schedule them.
+  Future<List<Reminder>> advanceOverdueRepeats(DateTime now) async {
+    final moved = <Reminder>[];
+    for (final r in _box.values) {
+      if (r.type != ReminderType.everyNDays || !r.active) continue;
+      final interval = r.intervalDays ?? 1;
+      if (interval < 1) continue;
+      var dt = r.dateTime;
+      var changed = false;
+      while (dt.isBefore(now)) {
+        dt = dt.add(Duration(days: interval));
+        changed = true;
+      }
+      if (changed) {
+        r.dateTime = dt;
+        await _box.put(r.id, r);
+        moved.add(r);
+      }
+    }
+    return moved;
+  }
 }

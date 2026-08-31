@@ -55,6 +55,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onChanged: _busy ? null : _toggleAppLock,
               ),
               const Divider(height: 1),
+              _header('Tracker'),
+              SwitchListTile(
+                secondary: const Icon(Icons.insights_outlined),
+                title: const Text('Weekly summary'),
+                subtitle: const Text(
+                    'A "logged N/7 days" notification each week'),
+                value: SettingsRepository.instance.weeklySummaryEnabled,
+                onChanged: (v) =>
+                    SettingsRepository.instance.setWeeklySummaryEnabled(v),
+              ),
+              const Divider(height: 1),
               _header('Backup & restore'),
               ListTile(
                 leading: const Icon(Icons.upload_file_outlined),

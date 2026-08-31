@@ -9,8 +9,10 @@ import 'package:hive/hive.dart';
 /// [dateTime], at the time-of-day also encoded in [dateTime].
 /// A monthly reminder repeats every month on the day-of-month encoded in
 /// [dateTime] (clamped to the last day for short months), at that time.
+/// An everyNDays reminder repeats every [intervalDays] days; [dateTime] holds
+/// the next time it should fire and is advanced as occurrences pass.
 /// New values must be appended at the end — the index is what's persisted.
-enum ReminderType { once, weekly, daily, birthday, monthly }
+enum ReminderType { once, weekly, daily, birthday, monthly, everyNDays }
 
 class Reminder {
   final String id;
@@ -22,6 +24,8 @@ class Reminder {
   bool active;
   final int notificationId;
   bool isAlarm; // if true, rings/vibrates on a loop like an alarm or call
+  String? category; // optional user label, e.g. "Work", "Health"
+  int? intervalDays; // repeat period, only set when type == everyNDays
 
   Reminder({
     required this.id,
@@ -33,6 +37,8 @@ class Reminder {
     this.weekday,
     this.active = true,
     this.isAlarm = true,
+    this.category,
+    this.intervalDays,
   });
 
   /// Plain-map form for JSON backup/restore.
@@ -46,6 +52,8 @@ class Reminder {
         'active': active,
         'notificationId': notificationId,
         'isAlarm': isAlarm,
+        'category': category,
+        'intervalDays': intervalDays,
       };
 
   factory Reminder.fromJson(Map<String, dynamic> json) => Reminder(
@@ -62,6 +70,8 @@ class Reminder {
         active: json['active'] as bool? ?? true,
         notificationId: (json['notificationId'] as num).toInt(),
         isAlarm: json['isAlarm'] as bool? ?? true,
+        category: json['category'] as String?,
+        intervalDays: (json['intervalDays'] as num?)?.toInt(),
       );
 }
 
@@ -86,13 +96,15 @@ class ReminderAdapter extends TypeAdapter<Reminder> {
       active: fields[6] as bool,
       notificationId: fields[7] as int,
       isAlarm: fields[8] as bool? ?? true,
+      category: fields[9] as String?,
+      intervalDays: fields[10] as int?,
     );
   }
 
   @override
   void write(BinaryWriter writer, Reminder obj) {
     writer
-      ..writeByte(9)
+      ..writeByte(11)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -110,6 +122,10 @@ class ReminderAdapter extends TypeAdapter<Reminder> {
       ..writeByte(7)
       ..write(obj.notificationId)
       ..writeByte(8)
-      ..write(obj.isAlarm);
+      ..write(obj.isAlarm)
+      ..writeByte(9)
+      ..write(obj.category)
+      ..writeByte(10)
+      ..write(obj.intervalDays);
   }
 }

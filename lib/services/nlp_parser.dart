@@ -82,6 +82,10 @@ class NlpParser {
   static final RegExp _midnightRegex =
       RegExp(r'\bmidnight\b', caseSensitive: false);
 
+  static final RegExp _relativeRegex = RegExp(
+      r'\bin\s+(\d{1,3})\s+(hours?|hrs?|days?|weeks?|months?)\b',
+      caseSensitive: false);
+
   static final RegExp _numericDateRegex =
       RegExp(r'\b(\d{1,2})[/\-](\d{1,2})(?:[/\-](\d{2,4}))?\b');
   static final RegExp _monthDayRegex = RegExp(
@@ -108,6 +112,29 @@ class NlpParser {
 
     final time = _extractTime(lower);
     if (time != null) removeSpans.add(_Span(time.start, time.end));
+
+    // "in 3 days", "in 2 weeks", "in 5 hours" — relative offsets from now.
+    final relative = _relativeRegex.firstMatch(lower);
+    if (relative != null) {
+      final n = int.parse(relative.group(1)!);
+      final unit = relative.group(2)!;
+      removeSpans.add(_Span(relative.start, relative.end));
+      DateTime base;
+      if (unit.startsWith('h')) {
+        base = now.add(Duration(hours: n));
+      } else if (unit.startsWith('w')) {
+        base = now.add(Duration(days: n * 7));
+      } else if (unit.startsWith('mon')) {
+        base = DateTime(now.year, now.month + n, now.day, now.hour, now.minute);
+      } else {
+        base = now.add(Duration(days: n));
+      }
+      final h = time?.hour ?? (unit.startsWith('h') ? base.hour : 9);
+      final m = time?.minute ?? (unit.startsWith('h') ? base.minute : 0);
+      final result = DateTime(base.year, base.month, base.day, h, m);
+      return ParsedReminder(
+          title: _cleanTitle(input, removeSpans), dateTime: result);
+    }
 
     DateTime datePart;
     var matchedExplicitDate = false;

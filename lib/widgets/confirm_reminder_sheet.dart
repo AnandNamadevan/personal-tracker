@@ -2,18 +2,23 @@ import 'package:flutter/material.dart';
 
 import '../models/reminder.dart';
 import '../services/nlp_parser.dart';
+import '../services/reminder_categories.dart';
 
 class ConfirmedReminderData {
   final String title;
   final DateTime dateTime;
   final int? weekday;
   final bool isAlarm;
+  final String? category;
+  final int? intervalDays;
 
   ConfirmedReminderData({
     required this.title,
     required this.dateTime,
     this.weekday,
     this.isAlarm = true,
+    this.category,
+    this.intervalDays,
   });
 }
 
@@ -41,6 +46,8 @@ Future<ConfirmedReminderData?> showConfirmReminderSheet({
   required ParsedReminder parsed,
   bool isEdit = false,
   bool initialIsAlarm = true,
+  String? initialCategory,
+  int? initialIntervalDays,
 }) {
   return showModalBottomSheet<ConfirmedReminderData>(
     context: context,
@@ -51,6 +58,8 @@ Future<ConfirmedReminderData?> showConfirmReminderSheet({
       parsed: parsed,
       isEdit: isEdit,
       initialIsAlarm: initialIsAlarm,
+      initialCategory: initialCategory,
+      initialIntervalDays: initialIntervalDays,
     ),
   );
 }
@@ -60,12 +69,16 @@ class _ConfirmReminderSheet extends StatefulWidget {
   final ParsedReminder parsed;
   final bool isEdit;
   final bool initialIsAlarm;
+  final String? initialCategory;
+  final int? initialIntervalDays;
 
   const _ConfirmReminderSheet({
     required this.type,
     required this.parsed,
     required this.isEdit,
     required this.initialIsAlarm,
+    this.initialCategory,
+    this.initialIntervalDays,
   });
 
   @override
@@ -78,7 +91,11 @@ class _ConfirmReminderSheetState extends State<_ConfirmReminderSheet> {
   late TimeOfDay _time;
   late int _weekday;
   late int _dayOfMonth;
+  late int _intervalDays;
   late bool _isAlarm;
+  String? _category;
+
+  static const _intervalChoices = [2, 3, 4, 5, 7, 10, 14, 21, 30];
 
   @override
   void initState() {
@@ -90,7 +107,9 @@ class _ConfirmReminderSheetState extends State<_ConfirmReminderSheet> {
         minute: widget.parsed.dateTime.minute);
     _weekday = widget.parsed.weekday ?? DateTime.monday;
     _dayOfMonth = widget.parsed.dateTime.day.clamp(1, 31);
+    _intervalDays = widget.initialIntervalDays ?? 2;
     _isAlarm = widget.initialIsAlarm;
+    _category = widget.initialCategory;
   }
 
   @override
@@ -117,29 +136,55 @@ class _ConfirmReminderSheetState extends State<_ConfirmReminderSheet> {
   void _confirm() {
     final title =
         _titleController.text.trim().isEmpty ? 'Reminder' : _titleController.text.trim();
+    ConfirmedReminderData data;
     if (widget.type == ReminderType.weekly) {
-      final dt = DateTime(2000, 1, 1, _time.hour, _time.minute);
-      Navigator.of(context).pop(
-        ConfirmedReminderData(
-            title: title, dateTime: dt, weekday: _weekday, isAlarm: _isAlarm),
+      data = ConfirmedReminderData(
+        title: title,
+        dateTime: DateTime(2000, 1, 1, _time.hour, _time.minute),
+        weekday: _weekday,
+        isAlarm: _isAlarm,
+        category: _category,
       );
     } else if (widget.type == ReminderType.daily) {
-      final dt = DateTime(2000, 1, 1, _time.hour, _time.minute);
-      Navigator.of(context).pop(
-        ConfirmedReminderData(title: title, dateTime: dt, isAlarm: _isAlarm),
+      data = ConfirmedReminderData(
+        title: title,
+        dateTime: DateTime(2000, 1, 1, _time.hour, _time.minute),
+        isAlarm: _isAlarm,
+        category: _category,
       );
     } else if (widget.type == ReminderType.monthly) {
-      final dt = DateTime(2000, 1, _dayOfMonth, _time.hour, _time.minute);
-      Navigator.of(context).pop(
-        ConfirmedReminderData(title: title, dateTime: dt, isAlarm: _isAlarm),
+      data = ConfirmedReminderData(
+        title: title,
+        dateTime: DateTime(2000, 1, _dayOfMonth, _time.hour, _time.minute),
+        isAlarm: _isAlarm,
+        category: _category,
+      );
+    } else if (widget.type == ReminderType.everyNDays) {
+      // Anchor on the picked start date at the picked time; if that's already
+      // past, roll forward by whole intervals so the first fire is in future.
+      var dt = DateTime(
+          _date.year, _date.month, _date.day, _time.hour, _time.minute);
+      final now = DateTime.now();
+      while (dt.isBefore(now)) {
+        dt = dt.add(Duration(days: _intervalDays));
+      }
+      data = ConfirmedReminderData(
+        title: title,
+        dateTime: dt,
+        isAlarm: _isAlarm,
+        category: _category,
+        intervalDays: _intervalDays,
       );
     } else {
-      final dt = DateTime(
-          _date.year, _date.month, _date.day, _time.hour, _time.minute);
-      Navigator.of(context).pop(
-        ConfirmedReminderData(title: title, dateTime: dt, isAlarm: _isAlarm),
+      data = ConfirmedReminderData(
+        title: title,
+        dateTime: DateTime(
+            _date.year, _date.month, _date.day, _time.hour, _time.minute),
+        isAlarm: _isAlarm,
+        category: _category,
       );
     }
+    Navigator.of(context).pop(data);
   }
 
   @override
@@ -147,13 +192,16 @@ class _ConfirmReminderSheetState extends State<_ConfirmReminderSheet> {
     final isWeekly = widget.type == ReminderType.weekly;
     final isDaily = widget.type == ReminderType.daily;
     final isMonthly = widget.type == ReminderType.monthly;
+    final isEveryN = widget.type == ReminderType.everyNDays;
     final kind = isWeekly
         ? 'weekly'
         : isDaily
             ? 'daily'
             : isMonthly
                 ? 'monthly'
-                : 'one-time';
+                : isEveryN
+                    ? 'repeating'
+                    : 'one-time';
     return SingleChildScrollView(
       child: Padding(
       padding: EdgeInsets.only(
@@ -216,16 +264,64 @@ class _ConfirmReminderSheetState extends State<_ConfirmReminderSheet> {
               onPressed: _pickDate,
               icon: const Icon(Icons.calendar_today),
               label: Text(
+                '${isEveryN ? 'Starts ' : ''}'
                 '${_weekdayNames[_date.weekday - 1]}, ${_date.day} ${_monthNames[_date.month - 1]} ${_date.year}',
               ),
             ),
+          if (isEveryN) ...[
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(
+              initialValue: _intervalDays,
+              decoration: const InputDecoration(
+                labelText: 'Repeats every',
+                helperText: 'Re-scheduled each time you open the app',
+                border: OutlineInputBorder(),
+              ),
+              items: _intervalChoices
+                  .map((d) => DropdownMenuItem(
+                        value: d,
+                        child: Text(d == 7
+                            ? 'Every week'
+                            : d == 14
+                                ? 'Every 2 weeks'
+                                : d == 21
+                                    ? 'Every 3 weeks'
+                                    : d == 30
+                                        ? 'Every 30 days'
+                                        : 'Every $d days'),
+                      ))
+                  .toList(),
+              onChanged: (v) =>
+                  setState(() => _intervalDays = v ?? _intervalDays),
+            ),
+          ],
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: _pickTime,
             icon: const Icon(Icons.access_time),
             label: Text(_time.format(context)),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Category (optional)',
+                style: Theme.of(context).textTheme.labelMedium),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final c in kReminderCategories)
+                ChoiceChip(
+                  label: Text(c),
+                  selected: _category == c,
+                  onSelected: (sel) =>
+                      setState(() => _category = sel ? c : null),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Ring like an alarm'),
