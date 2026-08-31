@@ -6,10 +6,11 @@ import '../services/activity_repository.dart';
 import '../services/nlp_parser.dart';
 import '../services/notification_service.dart';
 import '../services/reminder_repository.dart';
-import '../services/settings_repository.dart';
 import '../widgets/add_birthday_sheet.dart';
 import '../widgets/confirm_reminder_sheet.dart';
 import '../widgets/reminder_card.dart';
+import 'insights_screen.dart';
+import 'settings_screen.dart';
 import 'weekly_activity_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -32,7 +33,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _reminderTabs = TabController(length: 3, vsync: this)
+    _reminderTabs = TabController(length: 4, vsync: this)
       ..addListener(() {
         if (mounted) setState(() {});
       });
@@ -60,6 +61,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return ReminderType.weekly;
       case 2:
         return ReminderType.daily;
+      case 3:
+        return ReminderType.monthly;
       default:
         return ReminderType.once;
     }
@@ -76,6 +79,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ReminderType.once => NlpParser.parseOnce(text),
       ReminderType.weekly => NlpParser.parseWeekly(text),
       ReminderType.daily => NlpParser.parseDaily(text),
+      ReminderType.monthly => NlpParser.parseMonthly(text),
       ReminderType.birthday => NlpParser.parseOnce(text),
     };
 
@@ -193,6 +197,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         return NotificationService.instance.scheduleWeekly(reminder);
       case ReminderType.daily:
         return NotificationService.instance.scheduleDaily(reminder);
+      case ReminderType.monthly:
+        return NotificationService.instance.scheduleMonthly(reminder);
       case ReminderType.birthday:
         return NotificationService.instance.scheduleBirthday(reminder);
     }
@@ -253,10 +259,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         bottom: _section == 0
             ? TabBar(
                 controller: _reminderTabs,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
                 tabs: const [
                   Tab(text: 'One-time'),
                   Tab(text: 'Weekly'),
                   Tab(text: 'Daily'),
+                  Tab(text: 'Monthly'),
                 ],
               )
             : _section == 1
@@ -270,10 +279,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   )
                 : null,
         actions: [
+          if (_section == 1)
+            IconButton(
+              icon: const Icon(Icons.query_stats_outlined),
+              tooltip: 'Insights',
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const InsightsScreen()),
+                );
+              },
+            ),
           IconButton(
-            icon: const Icon(Icons.brightness_6_outlined),
-            tooltip: 'Theme',
-            onPressed: _showThemeSheet,
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Settings',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const SettingsScreen()),
+              );
+            },
           ),
         ],
       ),
@@ -368,6 +391,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   onToggle: _toggleActive,
                   onDelete: _deleteReminder,
                   onEdit: _editReminder),
+              _ReminderList(
+                  type: ReminderType.monthly,
+                  repo: _repo,
+                  onToggle: _toggleActive,
+                  onDelete: _deleteReminder,
+                  onEdit: _editReminder),
             ],
           ),
         ),
@@ -377,6 +406,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ReminderType.once => 'e.g. tomorrow 4pm eat dosa',
             ReminderType.weekly => 'e.g. every monday 9am gym',
             ReminderType.daily => 'e.g. every day 9am take medicine',
+            ReminderType.monthly => 'e.g. 1st 10am pay rent',
             ReminderType.birthday => '',
           },
           examples: switch (_composeType) {
@@ -392,6 +422,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             ReminderType.daily => const [
                 'every day 9am take medicine',
                 'every day 11pm sleep',
+              ],
+            ReminderType.monthly => const [
+                '1st 10am pay rent',
+                '15th 9am pay bills',
               ],
             ReminderType.birthday => const [],
           },
@@ -413,46 +447,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     );
   }
 
-  Future<void> _showThemeSheet() async {
-    final settings = SettingsRepository.instance;
-    await showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => ValueListenableBuilder(
-        valueListenable: settings.listenable(),
-        builder: (context, _, __) {
-          final current = settings.themeMode;
-          return SafeArea(
-            child: RadioGroup<ThemeMode>(
-              groupValue: current,
-              onChanged: (m) {
-                if (m != null) settings.setThemeMode(m);
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const ListTile(
-                    title: Text('Appearance'),
-                    dense: true,
-                  ),
-                  for (final mode in ThemeMode.values)
-                    RadioListTile<ThemeMode>(
-                      value: mode,
-                      title: Text(switch (mode) {
-                        ThemeMode.system => 'Match device',
-                        ThemeMode.light => 'Light',
-                        ThemeMode.dark => 'Dark',
-                      }),
-                    ),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
 }
 
 /// A reminder list for one [type]. One-time reminders are grouped by when
@@ -594,6 +588,11 @@ class _EmptyState extends StatelessWidget {
           Icons.today_outlined,
           'No daily reminders',
           'Type something like "every day 9am take medicine" below.'
+        ),
+      ReminderType.monthly => (
+          Icons.calendar_month_outlined,
+          'No monthly reminders',
+          'Type something like "1st 10am pay rent" below.'
         ),
       ReminderType.birthday => (
           Icons.cake_outlined,

@@ -77,6 +77,7 @@ class _ConfirmReminderSheetState extends State<_ConfirmReminderSheet> {
   late DateTime _date;
   late TimeOfDay _time;
   late int _weekday;
+  late int _dayOfMonth;
   late bool _isAlarm;
 
   @override
@@ -88,6 +89,7 @@ class _ConfirmReminderSheetState extends State<_ConfirmReminderSheet> {
         hour: widget.parsed.dateTime.hour,
         minute: widget.parsed.dateTime.minute);
     _weekday = widget.parsed.weekday ?? DateTime.monday;
+    _dayOfMonth = widget.parsed.dateTime.day.clamp(1, 31);
     _isAlarm = widget.initialIsAlarm;
   }
 
@@ -126,6 +128,11 @@ class _ConfirmReminderSheetState extends State<_ConfirmReminderSheet> {
       Navigator.of(context).pop(
         ConfirmedReminderData(title: title, dateTime: dt, isAlarm: _isAlarm),
       );
+    } else if (widget.type == ReminderType.monthly) {
+      final dt = DateTime(2000, 1, _dayOfMonth, _time.hour, _time.minute);
+      Navigator.of(context).pop(
+        ConfirmedReminderData(title: title, dateTime: dt, isAlarm: _isAlarm),
+      );
     } else {
       final dt = DateTime(
           _date.year, _date.month, _date.day, _time.hour, _time.minute);
@@ -139,7 +146,14 @@ class _ConfirmReminderSheetState extends State<_ConfirmReminderSheet> {
   Widget build(BuildContext context) {
     final isWeekly = widget.type == ReminderType.weekly;
     final isDaily = widget.type == ReminderType.daily;
-    final kind = isWeekly ? 'weekly' : (isDaily ? 'daily' : 'one-time');
+    final isMonthly = widget.type == ReminderType.monthly;
+    final kind = isWeekly
+        ? 'weekly'
+        : isDaily
+            ? 'daily'
+            : isMonthly
+                ? 'monthly'
+                : 'one-time';
     return SingleChildScrollView(
       child: Padding(
       padding: EdgeInsets.only(
@@ -180,6 +194,22 @@ class _ConfirmReminderSheetState extends State<_ConfirmReminderSheet> {
                       ))
                   .toList(),
               onChanged: (v) => setState(() => _weekday = v ?? _weekday),
+            )
+          else if (isMonthly)
+            DropdownButtonFormField<int>(
+              initialValue: _dayOfMonth,
+              decoration: const InputDecoration(
+                labelText: 'Repeats on day',
+                helperText: 'Months without this day fire on their last day',
+                border: OutlineInputBorder(),
+              ),
+              items: List.generate(31, (i) => i + 1)
+                  .map((d) => DropdownMenuItem(
+                        value: d,
+                        child: Text('Day $d of the month'),
+                      ))
+                  .toList(),
+              onChanged: (v) => setState(() => _dayOfMonth = v ?? _dayOfMonth),
             )
           else if (!isDaily)
             OutlinedButton.icon(

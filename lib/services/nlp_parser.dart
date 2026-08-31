@@ -216,6 +216,57 @@ class NlpParser {
     return ParsedReminder(title: title, dateTime: result);
   }
 
+  /// Parses text typed in the "Monthly" tab, e.g.
+  /// "15th 9am pay rent" -> title "Pay rent", repeats on the 15th at 09:00.
+  /// The day-of-month is stored in the returned dateTime's day field.
+  static ParsedReminder parseMonthly(String input, {DateTime? now}) {
+    now ??= DateTime.now();
+    final lower = input.toLowerCase();
+    final removeSpans = <_Span>[];
+
+    final time = _extractTime(lower);
+    if (time != null) removeSpans.add(_Span(time.start, time.end));
+
+    final daySpan = _extractDayOfMonth(lower, exclude: time);
+    final day = daySpan?.value ?? now.day;
+    if (daySpan != null) removeSpans.add(_Span(daySpan.start, daySpan.end));
+
+    for (final word in [
+      'every month',
+      'each month',
+      'monthly',
+      'on the',
+      'every',
+    ]) {
+      final span = _spanOf(lower, word);
+      if (span != null) removeSpans.add(span);
+    }
+
+    final hour = time?.hour ?? 9;
+    final minute = time?.minute ?? 0;
+    // Year/month here are placeholders — only day + time matter for monthly.
+    final result = DateTime(2000, 1, day, hour, minute);
+
+    final title = _cleanTitle(input, removeSpans);
+    return ParsedReminder(title: title, dateTime: result);
+  }
+
+  static final RegExp _dayOfMonthRegex =
+      RegExp(r'\b([12]?\d|3[01])(?:st|nd|rd|th)?\b');
+
+  static _WeekdaySpan? _extractDayOfMonth(String lower, {_TimeOfDay? exclude}) {
+    for (final m in _dayOfMonthRegex.allMatches(lower)) {
+      // Skip a number that's actually inside the matched time span.
+      if (exclude != null && m.start >= exclude.start && m.start < exclude.end) {
+        continue;
+      }
+      final value = int.parse(m.group(1)!);
+      if (value < 1 || value > 31) continue;
+      return _WeekdaySpan(value, m.start, m.end);
+    }
+    return null;
+  }
+
   // ---- helpers ----
 
   static _TimeOfDay? _extractTime(String lower) {

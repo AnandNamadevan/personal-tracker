@@ -7,6 +7,7 @@ import 'services/activity_repository.dart';
 import 'services/notification_service.dart';
 import 'services/reminder_repository.dart';
 import 'services/settings_repository.dart';
+import 'widgets/lock_gate.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -73,7 +74,7 @@ class ReminderApp extends StatelessWidget {
           theme: _theme(Brightness.light),
           darkTheme: _theme(Brightness.dark),
           themeMode: SettingsRepository.instance.themeMode,
-          home: const HomeScreen(),
+          home: const LockGate(child: HomeScreen()),
         );
       },
     );

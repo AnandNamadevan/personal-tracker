@@ -7,8 +7,10 @@ import 'package:hive/hive.dart';
 /// [dateTime] (weekday is unused).
 /// A birthday reminder repeats every year on the month/day encoded in
 /// [dateTime], at the time-of-day also encoded in [dateTime].
+/// A monthly reminder repeats every month on the day-of-month encoded in
+/// [dateTime] (clamped to the last day for short months), at that time.
 /// New values must be appended at the end — the index is what's persisted.
-enum ReminderType { once, weekly, daily, birthday }
+enum ReminderType { once, weekly, daily, birthday, monthly }
 
 class Reminder {
   final String id;
@@ -32,6 +34,35 @@ class Reminder {
     this.active = true,
     this.isAlarm = true,
   });
+
+  /// Plain-map form for JSON backup/restore.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'rawText': rawText,
+        'dateTime': dateTime.millisecondsSinceEpoch,
+        'type': type.name,
+        'weekday': weekday,
+        'active': active,
+        'notificationId': notificationId,
+        'isAlarm': isAlarm,
+      };
+
+  factory Reminder.fromJson(Map<String, dynamic> json) => Reminder(
+        id: json['id'] as String,
+        title: json['title'] as String,
+        rawText: json['rawText'] as String? ?? '',
+        dateTime:
+            DateTime.fromMillisecondsSinceEpoch((json['dateTime'] as num).toInt()),
+        type: ReminderType.values.firstWhere(
+          (t) => t.name == json['type'],
+          orElse: () => ReminderType.once,
+        ),
+        weekday: (json['weekday'] as num?)?.toInt(),
+        active: json['active'] as bool? ?? true,
+        notificationId: (json['notificationId'] as num).toInt(),
+        isAlarm: json['isAlarm'] as bool? ?? true,
+      );
 }
 
 /// Hand-written Hive adapter (no build_runner/codegen required).

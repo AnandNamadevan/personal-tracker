@@ -28,6 +28,20 @@ class ReminderRepository {
     return next;
   }
 
+  /// Current notification-id counter — persisted in a backup so restored
+  /// reminders don't collide with new ones created afterwards.
+  int get notifCounter =>
+      _metaBox.get('notifCounter', defaultValue: 1000) as int;
+
+  Future<void> setNotifCounter(int value) =>
+      _metaBox.put('notifCounter', value);
+
+  /// Every reminder, unordered — used by backup/restore and search.
+  Iterable<Reminder> get all => _box.values;
+
+  /// Wipe all reminders (used before a backup restore replaces them).
+  Future<void> clearAll() => _box.clear();
+
   ValueListenable<Box<Reminder>> listenable() => _box.listenable();
 
   List<Reminder> getByType(ReminderType type) {
@@ -43,6 +57,15 @@ class ReminderRepository {
       });
     } else if (type == ReminderType.daily) {
       items.sort((a, b) {
+        final ma = a.dateTime.hour * 60 + a.dateTime.minute;
+        final mb = b.dateTime.hour * 60 + b.dateTime.minute;
+        return ma.compareTo(mb);
+      });
+    } else if (type == ReminderType.monthly) {
+      items.sort((a, b) {
+        if (a.dateTime.day != b.dateTime.day) {
+          return a.dateTime.day.compareTo(b.dateTime.day);
+        }
         final ma = a.dateTime.hour * 60 + a.dateTime.minute;
         final mb = b.dateTime.hour * 60 + b.dateTime.minute;
         return ma.compareTo(mb);

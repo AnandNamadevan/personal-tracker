@@ -126,4 +126,33 @@ class ActivityRepository {
       '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
+
+  // ---- backup / restore ----
+
+  /// Every entry in the box as a plain JSON-encodable map (keys are always
+  /// strings; values are String / List / Map, all natively serializable).
+  Map<String, dynamic> exportRaw() {
+    final out = <String, dynamic>{};
+    for (final key in _box.keys) {
+      out[key.toString()] = _jsonSafe(_box.get(key));
+    }
+    return out;
+  }
+
+  Future<void> importRaw(Map<String, dynamic> data) async {
+    await _box.clear();
+    for (final entry in data.entries) {
+      await _box.put(entry.key, entry.value);
+    }
+  }
+
+  Future<void> clearAll() => _box.clear();
+
+  static dynamic _jsonSafe(dynamic value) {
+    if (value is Map) {
+      return value.map((k, v) => MapEntry(k.toString(), _jsonSafe(v)));
+    }
+    if (value is List) return value.map(_jsonSafe).toList();
+    return value;
+  }
 }

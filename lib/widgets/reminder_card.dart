@@ -27,6 +27,20 @@ const List<String> _monthNames = [
   'December',
 ];
 
+String _ordinal(int n) {
+  if (n >= 11 && n <= 13) return '${n}th';
+  switch (n % 10) {
+    case 1:
+      return '${n}st';
+    case 2:
+      return '${n}nd';
+    case 3:
+      return '${n}rd';
+    default:
+      return '${n}th';
+  }
+}
+
 String formatTimeOfDay(DateTime dt) {
   final time = TimeOfDay.fromDateTime(dt);
   final hour = time.hourOfPeriod == 0 ? 12 : time.hourOfPeriod;
@@ -60,6 +74,8 @@ class ReminderCard extends StatelessWidget {
       case ReminderType.birthday:
         final d = reminder.dateTime;
         return '${d.day} ${_monthNames[d.month - 1]} · $timeStr';
+      case ReminderType.monthly:
+        return 'Monthly on the ${_ordinal(reminder.dateTime.day)} · $timeStr';
       case ReminderType.once:
         final d = reminder.dateTime;
         return '${d.day} ${_monthNames[d.month - 1]} ${d.year} · $timeStr';
@@ -108,6 +124,20 @@ class ReminderCard extends StatelessWidget {
         var d = DateTime(now.year, bd.month, bd.day, h, m);
         if (!d.isAfter(now)) d = DateTime(now.year + 1, bd.month, bd.day, h, m);
         return d;
+      case ReminderType.monthly:
+        final targetDay = reminder.dateTime.day;
+        int clamp(int year, int month) {
+          final last = DateTime(year, month + 1, 0).day;
+          return targetDay > last ? last : targetDay;
+        }
+
+        var d = DateTime(now.year, now.month, clamp(now.year, now.month), h, m);
+        if (!d.isAfter(now)) {
+          final nm = now.month == 12 ? 1 : now.month + 1;
+          final ny = now.month == 12 ? now.year + 1 : now.year;
+          d = DateTime(ny, nm, clamp(ny, nm), h, m);
+        }
+        return d;
     }
   }
 
@@ -119,6 +149,8 @@ class ReminderCard extends StatelessWidget {
         return Icons.repeat;
       case ReminderType.daily:
         return Icons.today_outlined;
+      case ReminderType.monthly:
+        return Icons.calendar_month_outlined;
       case ReminderType.birthday:
         return Icons.cake_outlined;
     }

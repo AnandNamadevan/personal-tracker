@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "com.smartreminder.smart_reminder"
-    compileSdk = flutter.compileSdkVersion
+    // Bumped from flutter.compileSdkVersion (35): file_picker's transitive
+    // flutter_plugin_android_lifecycle now requires compiling against API 36+.
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

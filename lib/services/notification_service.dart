@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -7,6 +8,26 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../models/reminder.dart';
 
+const _snooze10ActionId = 'snooze_10';
+const _snooze60ActionId = 'snooze_60';
+
+/// Runs in a separate isolate when the user taps a notification action while
+/// the app is backgrounded or killed. Must be a top-level function.
+@pragma('vm:entry-point')
+void notificationActionBackgroundHandler(NotificationResponse response) {
+  final minutes = switch (response.actionId) {
+    _snooze10ActionId => 10,
+    _snooze60ActionId => 60,
+    _ => 0,
+  };
+  if (minutes == 0) return;
+  NotificationService.scheduleSnooze(
+    minutes,
+    payload: response.payload,
+    id: response.id,
+  );
+}
+
 /// Wraps flutter_local_notifications to schedule one-off and weekly
 /// recurring local notifications entirely on-device.
 class NotificationService {
@@ -15,6 +36,16 @@ class NotificationService {
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
+
+  // "Snooze 10m" / "Snooze 1h" buttons shown on every reminder notification.
+  // showsUserInterface:false keeps the app closed — the tap is handled in a
+  // background isolate. cancelNotification:true clears the original alert.
+  static const List<AndroidNotificationAction> _snoozeActions = [
+    AndroidNotificationAction(_snooze10ActionId, 'Snooze 10m',
+        showsUserInterface: false, cancelNotification: true),
+    AndroidNotificationAction(_snooze60ActionId, 'Snooze 1h',
+        showsUserInterface: false, cancelNotification: true),
+  ];
 
   // NotificationCompat.FLAG_INSISTENT: repeats the sound/vibration on a
   // loop until the notification is tapped or dismissed, like a real alarm
@@ -38,6 +69,7 @@ class NotificationService {
     sound: const UriAndroidNotificationSound(
         'content://settings/system/alarm_alert'),
     additionalFlags: Int32List.fromList(<int>[4]),
+    actions: _snoozeActions,
   );
 
   // A single, quieter chime — the default Android notification behavior.
@@ -48,13 +80,26 @@ class NotificationService {
     channelDescription: 'Personal reminders and to-dos',
     importance: Importance.high,
     priority: Priority.high,
+    actions: _snoozeActions,
   );
 
   NotificationDetails _detailsFor(Reminder reminder) => NotificationDetails(
         android:
             reminder.isAlarm ? _alarmAndroidDetails : _normalAndroidDetails,
-        iOS: const DarwinNotificationDetails(),
+        iOS: const DarwinNotificationDetails(
+          categoryIdentifier: _iosSnoozeCategory,
+        ),
       );
+
+  static const _iosSnoozeCategory = 'reminder_snooze';
+
+  /// Compact payload carried on every reminder notification so a snooze can
+  /// rebuild it without touching storage: title, body, alarm flag.
+  static String _payloadFor(Reminder reminder) => jsonEncode({
+        't': reminder.title,
+        'b': reminder.rawText,
+        'a': reminder.isAlarm,
+      });
 
   Future<void> init() async {
     tz_data.initializeTimeZones();
@@ -66,13 +111,25 @@ class NotificationService {
     }
 
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const iosInit = DarwinInitializationSettings(
+    final iosInit = DarwinInitializationSettings(
       requestAlertPermission: true,
       requestBadgePermission: true,
       requestSoundPermission: true,
+      notificationCategories: [
+        DarwinNotificationCategory(
+          _iosSnoozeCategory,
+          actions: [
+            DarwinNotificationAction.plain(_snooze10ActionId, 'Snooze 10m'),
+            DarwinNotificationAction.plain(_snooze60ActionId, 'Snooze 1h'),
+          ],
+        ),
+      ],
     );
     await _plugin.initialize(
-      const InitializationSettings(android: androidInit, iOS: iosInit),
+      InitializationSettings(android: androidInit, iOS: iosInit),
+      onDidReceiveNotificationResponse: _onForegroundResponse,
+      onDidReceiveBackgroundNotificationResponse:
+          notificationActionBackgroundHandler,
     );
 
     final androidImpl = _plugin.resolvePlatformSpecificImplementation<
@@ -98,6 +155,7 @@ class NotificationService {
       scheduled,
       _detailsFor(reminder),
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      payload: _payloadFor(reminder),
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
     );
@@ -116,6 +174,7 @@ class NotificationService {
       next,
       _detailsFor(reminder),
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      payload: _payloadFor(reminder),
       matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
@@ -134,6 +193,7 @@ class NotificationService {
       next,
       _detailsFor(reminder),
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      payload: _payloadFor(reminder),
       matchDateTimeComponents: DateTimeComponents.time,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
@@ -154,10 +214,50 @@ class NotificationService {
       next,
       _detailsFor(reminder),
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      payload: _payloadFor(reminder),
       matchDateTimeComponents: DateTimeComponents.dateAndTime,
       uiLocalNotificationDateInterpretation:
           UILocalNotificationDateInterpretation.absoluteTime,
     );
+  }
+
+  Future<void> scheduleMonthly(Reminder reminder) async {
+    final next = _nextMonthlyOccurrence(
+      reminder.dateTime.day,
+      reminder.dateTime.hour,
+      reminder.dateTime.minute,
+    );
+    await _plugin.zonedSchedule(
+      reminder.notificationId,
+      reminder.title,
+      reminder.rawText,
+      next,
+      _detailsFor(reminder),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      payload: _payloadFor(reminder),
+      matchDateTimeComponents: DateTimeComponents.dayOfMonthAndTime,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+    );
+  }
+
+  tz.TZDateTime _nextMonthlyOccurrence(int day, int hour, int minute) {
+    final now = tz.TZDateTime.now(tz.local);
+    // Clamp the target day to the current month's length (e.g. 31 -> 30).
+    int clampedDay(int year, int month) {
+      final lastDay = DateTime(year, month + 1, 0).day;
+      return day > lastDay ? lastDay : day;
+    }
+
+    var scheduled = tz.TZDateTime(
+        tz.local, now.year, now.month, clampedDay(now.year, now.month), hour, minute);
+    if (scheduled.isBefore(now)) {
+      final nextMonth = now.month == 12 ? 1 : now.month + 1;
+      final nextYear = now.month == 12 ? now.year + 1 : now.year;
+      scheduled = tz.TZDateTime(tz.local, nextYear, nextMonth,
+          clampedDay(nextYear, nextMonth), hour, minute);
+    }
+    return scheduled;
   }
 
   tz.TZDateTime _nextYearlyOccurrence(int month, int day, int hour, int minute) {
@@ -190,7 +290,100 @@ class NotificationService {
     return scheduled;
   }
 
+  /// Schedule [reminder] according to its type. No-op if it's inactive.
+  Future<void> schedule(Reminder reminder) {
+    if (!reminder.active) return Future.value();
+    switch (reminder.type) {
+      case ReminderType.once:
+        return scheduleOnce(reminder);
+      case ReminderType.weekly:
+        return scheduleWeekly(reminder);
+      case ReminderType.daily:
+        return scheduleDaily(reminder);
+      case ReminderType.birthday:
+        return scheduleBirthday(reminder);
+      case ReminderType.monthly:
+        return scheduleMonthly(reminder);
+    }
+  }
+
+  /// Foreground tap on a notification / its action buttons.
+  void _onForegroundResponse(NotificationResponse response) {
+    final minutes = switch (response.actionId) {
+      _snooze10ActionId => 10,
+      _snooze60ActionId => 60,
+      _ => 0,
+    };
+    if (minutes > 0) {
+      scheduleSnooze(minutes, payload: response.payload, id: response.id);
+    }
+  }
+
+  /// Re-post a reminder [minutes] from now. Safe to call from a background
+  /// isolate — it stands up its own plugin instance and uses a UTC-relative
+  /// fire time, so it doesn't depend on the timezone database being loaded.
+  static Future<void> scheduleSnooze(
+    int minutes, {
+    String? payload,
+    int? id,
+  }) async {
+    String title = 'Reminder';
+    String body = 'Snoozed reminder';
+    bool alarm = true;
+    if (payload != null && payload.isNotEmpty) {
+      try {
+        final map = jsonDecode(payload) as Map<String, dynamic>;
+        title = map['t'] as String? ?? title;
+        body = map['b'] as String? ?? body;
+        alarm = map['a'] as bool? ?? true;
+      } catch (_) {
+        // Keep the generic fallback text.
+      }
+    }
+
+    final plugin = FlutterLocalNotificationsPlugin();
+    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    await plugin.initialize(
+      const InitializationSettings(android: androidInit),
+    );
+
+    final when = tz.TZDateTime.now(tz.UTC).add(Duration(minutes: minutes));
+    await plugin.zonedSchedule(
+      id ?? DateTime.now().millisecondsSinceEpoch ~/ 1000 & 0x7fffffff,
+      title,
+      body,
+      when,
+      NotificationDetails(
+        android: alarm ? _alarmAndroidDetails : _normalAndroidDetails,
+        iOS: const DarwinNotificationDetails(
+            categoryIdentifier: _iosSnoozeCategory),
+      ),
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      payload: payload,
+      uiLocalNotificationDateInterpretation:
+          UILocalNotificationDateInterpretation.absoluteTime,
+    );
+  }
+
   Future<void> cancel(int notificationId) => _plugin.cancel(notificationId);
+
+  /// Drop every pending notification (used before a backup restore).
+  Future<void> cancelAll() => _plugin.cancelAll();
+
+  /// Cancel then re-schedule every active reminder — used after a restore
+  /// and (later) after the device reboots.
+  Future<void> rescheduleAll(Iterable<Reminder> reminders) async {
+    await _plugin.cancelAll();
+    for (final reminder in reminders) {
+      if (reminder.active) {
+        try {
+          await schedule(reminder);
+        } catch (_) {
+          // One bad reminder shouldn't abort the whole re-sync.
+        }
+      }
+    }
+  }
 
   /// Whether the OS currently lets the app post notifications. Returns true
   /// when the platform can't tell us (e.g. iOS pre-check), so we don't nag

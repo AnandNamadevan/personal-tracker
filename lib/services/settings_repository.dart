@@ -10,6 +10,7 @@ class SettingsRepository {
 
   static const _boxName = 'settings';
   static const _themeModeKey = 'themeMode';
+  static const _appLockKey = 'appLock';
 
   late Box _box;
 
@@ -32,4 +33,27 @@ class SettingsRepository {
 
   Future<void> setThemeMode(ThemeMode mode) =>
       _box.put(_themeModeKey, mode.name);
+
+  /// Require device biometric / PIN unlock when the app opens or resumes.
+  bool get appLockEnabled => _box.get(_appLockKey, defaultValue: false) as bool;
+
+  Future<void> setAppLockEnabled(bool value) =>
+      _box.put(_appLockKey, value);
+
+  // ---- backup / restore ----
+
+  Map<String, dynamic> exportRaw() {
+    final out = <String, dynamic>{};
+    for (final key in _box.keys) {
+      out[key.toString()] = _box.get(key);
+    }
+    return out;
+  }
+
+  Future<void> importRaw(Map<String, dynamic> data) async {
+    await _box.clear();
+    for (final entry in data.entries) {
+      await _box.put(entry.key, entry.value);
+    }
+  }
 }
