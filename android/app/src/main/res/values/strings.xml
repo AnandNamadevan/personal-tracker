@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_add_reminder_short">Add</string>
+    <string name="shortcut_add_reminder_long">Add reminder</string>
+    <string name="shortcut_open_tracker_short">Tracker</string>
+    <string name="shortcut_open_tracker_long">Open tracker</string>
+</resources>

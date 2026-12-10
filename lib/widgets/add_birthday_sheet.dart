@@ -1,8 +1,20 @@
 import 'package:flutter/material.dart';
 
+import 'voice_recorder_field.dart';
+
 const List<String> _monthNames = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
 
 class BirthdayData {
@@ -13,6 +25,11 @@ class BirthdayData {
   final int minute;
   final bool isAlarm;
 
+  // Voice clip outcome — same contract as ConfirmedReminderData.
+  String? voicePath;
+  bool voiceIsNew;
+  bool voiceRemoved;
+
   BirthdayData({
     required this.name,
     required this.month,
@@ -20,6 +37,9 @@ class BirthdayData {
     this.hour = 9,
     this.minute = 0,
     this.isAlarm = true,
+    this.voicePath,
+    this.voiceIsNew = false,
+    this.voiceRemoved = false,
   });
 }
 
@@ -27,18 +47,20 @@ class BirthdayData {
 /// time of day (no natural-language parsing needed here, and no year —
 /// reminders repeat every year regardless of birth year). Defaults to 9:00 AM.
 Future<BirthdayData?> showAddBirthdaySheet(BuildContext context,
-    {BirthdayData? initial}) {
+    {BirthdayData? initial, String? initialVoicePath}) {
   return showModalBottomSheet<BirthdayData>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (context) => _AddBirthdaySheet(initial: initial),
+    builder: (context) =>
+        _AddBirthdaySheet(initial: initial, initialVoicePath: initialVoicePath),
   );
 }
 
 class _AddBirthdaySheet extends StatefulWidget {
   final BirthdayData? initial;
-  const _AddBirthdaySheet({this.initial});
+  final String? initialVoicePath;
+  const _AddBirthdaySheet({this.initial, this.initialVoicePath});
 
   @override
   State<_AddBirthdaySheet> createState() => _AddBirthdaySheetState();
@@ -49,19 +71,20 @@ class _AddBirthdaySheetState extends State<_AddBirthdaySheet> {
   late DateTime _date;
   late TimeOfDay _time;
   late bool _isAlarm;
+  VoiceClipResult _voice = const VoiceClipResult();
 
   @override
   void initState() {
     super.initState();
     final init = widget.initial;
     _nameController = TextEditingController(text: init?.name ?? '');
-    _date = init == null
-        ? DateTime.now()
-        : DateTime(2000, init.month, init.day);
+    _date =
+        init == null ? DateTime.now() : DateTime(2000, init.month, init.day);
     _time = init == null
         ? const TimeOfDay(hour: 9, minute: 0)
         : TimeOfDay(hour: init.hour, minute: init.minute);
     _isAlarm = init?.isAlarm ?? true;
+    _voice = VoiceClipResult(path: widget.initialVoicePath);
   }
 
   @override
@@ -97,6 +120,9 @@ class _AddBirthdaySheetState extends State<_AddBirthdaySheet> {
         hour: _time.hour,
         minute: _time.minute,
         isAlarm: _isAlarm,
+        voicePath: _voice.path,
+        voiceIsNew: _voice.isNew,
+        voiceRemoved: _voice.removed,
       ),
     );
   }
@@ -105,58 +131,76 @@ class _AddBirthdaySheetState extends State<_AddBirthdaySheet> {
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       child: Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 4,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(widget.initial == null ? 'Add birthday' : 'Edit birthday',
-              style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _nameController,
-            autofocus: widget.initial == null,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: "Person's name",
-              border: OutlineInputBorder(),
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 4,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(widget.initial == null ? 'Add birthday' : 'Edit birthday',
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _nameController,
+              autofocus: widget.initial == null,
+              textCapitalization: TextCapitalization.words,
+              decoration: const InputDecoration(
+                labelText: "Person's name",
+                border: OutlineInputBorder(),
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            onPressed: _pickDate,
-            icon: const Icon(Icons.calendar_today),
-            label: Text('${_date.day} ${_monthNames[_date.month - 1]}'),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: _pickTime,
-            icon: const Icon(Icons.access_time),
-            label: Text(_time.format(context)),
-          ),
-          const SizedBox(height: 12),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Ring like an alarm'),
-            subtitle: const Text(
-                'Loud, repeats until dismissed, wakes the screen'),
-            value: _isAlarm,
-            onChanged: (v) => setState(() => _isAlarm = v),
-          ),
-          const SizedBox(height: 8),
-          FilledButton(
-            onPressed: _confirm,
-            child: Text(widget.initial == null
-                ? 'Save birthday'
-                : 'Save changes'),
-          ),
-        ],
-      ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: _pickDate,
+              icon: const Icon(Icons.calendar_today),
+              label: Text('${_date.day} ${_monthNames[_date.month - 1]}'),
+            ),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _pickTime,
+              icon: const Icon(Icons.access_time),
+              label: Text(_time.format(context)),
+            ),
+            const SizedBox(height: 12),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(_voice.path != null
+                  ? 'Play the voice clip'
+                  : 'Ring like an alarm'),
+              subtitle: Text(_voice.path != null
+                  ? (_isAlarm
+                      ? 'Your recording plays on a loop until dismissed'
+                      : 'Clip kept, but a normal notification is used instead')
+                  : 'Loud, repeats until dismissed, wakes the screen'),
+              value: _isAlarm,
+              onChanged: (v) => setState(() => _isAlarm = v),
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Voice alert (optional)',
+                  style: Theme.of(context).textTheme.labelMedium),
+            ),
+            const SizedBox(height: 8),
+            VoiceRecorderField(
+              initialClipPath: widget.initialVoicePath,
+              onChanged: (r) => setState(() {
+                if (r.path != null && r.isNew) _isAlarm = true;
+                _voice = r;
+              }),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: _confirm,
+              child: Text(
+                  widget.initial == null ? 'Save birthday' : 'Save changes'),
+            ),
+          ],
+        ),
       ),
     );
   }

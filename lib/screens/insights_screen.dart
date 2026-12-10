@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../services/activity_repository.dart';
 import '../services/activity_stats.dart';
+import '../widgets/gradient_decor.dart';
 
 /// Read-only "Insights" view for the activity tracker: per-column streak,
 /// how many days were logged, a numeric average when the column holds
@@ -14,7 +15,10 @@ class InsightsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final repo = ActivityRepository.instance;
     return Scaffold(
-      appBar: AppBar(title: const Text('Insights')),
+      appBar: AppBar(
+        title: const Text('Insights'),
+        flexibleSpace: const AppBarGradient(),
+      ),
       body: ValueListenableBuilder(
         valueListenable: repo.listenable(),
         builder: (context, _, __) {
@@ -44,6 +48,7 @@ class InsightsScreen extends StatelessWidget {
                     to: today,
                     today: today,
                   ),
+                  onSetGoal: (target) => repo.setGoal(column, target),
                 ),
             ],
           );
@@ -55,7 +60,8 @@ class InsightsScreen extends StatelessWidget {
 
 class _ColumnCard extends StatelessWidget {
   final ColumnStat stat;
-  const _ColumnCard({required this.stat});
+  final ValueChanged<double?> onSetGoal;
+  const _ColumnCard({required this.stat, required this.onSetGoal});
 
   @override
   Widget build(BuildContext context) {
@@ -67,8 +73,7 @@ class _ColumnCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(stat.column,
-                style: Theme.of(context).textTheme.titleMedium),
+            Text(stat.column, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -84,8 +89,27 @@ class _ColumnCard extends StatelessWidget {
                 if (stat.isNumeric)
                   _chip(context, Icons.functions,
                       'avg ${stat.average!.toStringAsFixed(1)}'),
+                if (stat.goal != null)
+                  _chip(context, Icons.flag_outlined,
+                      '${stat.goalHitDays}/${stat.totalDays} met goal (${_trim(stat.goal!)})'),
               ],
             ),
+            if (stat.isNumeric) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => _editGoal(context),
+                  icon: const Icon(Icons.flag_outlined, size: 16),
+                  label: Text(stat.goal == null
+                      ? 'Set a goal'
+                      : 'Edit goal (${_trim(stat.goal!)})'),
+                  style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero),
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             SizedBox(
               height: 120,
@@ -111,6 +135,43 @@ class _ColumnCard extends StatelessWidget {
     );
   }
 
+  String _trim(double v) =>
+      v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+
+  Future<void> _editGoal(BuildContext context) async {
+    final controller =
+        TextEditingController(text: stat.goal == null ? '' : _trim(stat.goal!));
+    final value = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Goal for "${stat.column}"'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+              hintText: 'e.g. 8000',
+              helperText: 'Met on any day >= this value'),
+        ),
+        actions: [
+          if (stat.goal != null)
+            TextButton(
+              onPressed: () => Navigator.pop(context, ''),
+              child: const Text('Remove'),
+            ),
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, controller.text),
+              child: const Text('Save')),
+        ],
+      ),
+    );
+    if (value == null) return;
+    onSetGoal(value.trim().isEmpty ? null : double.tryParse(value.trim()));
+  }
+
   Widget _chip(BuildContext context, IconData icon, String label) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
@@ -125,8 +186,8 @@ class _ColumnCard extends StatelessWidget {
           Icon(icon, size: 15, color: scheme.onSecondaryContainer),
           const SizedBox(width: 6),
           Text(label,
-              style: TextStyle(
-                  fontSize: 12, color: scheme.onSecondaryContainer)),
+              style:
+                  TextStyle(fontSize: 12, color: scheme.onSecondaryContainer)),
         ],
       ),
     );

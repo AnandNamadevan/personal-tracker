@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_reminder"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_add_reminder_short"
+        android:shortcutLongLabel="@string/shortcut_add_reminder_long">
+        <intent
+            android:action="com.smartreminder.smart_reminder.ACTION_ADD_REMINDER"
+            android:targetPackage="com.smartreminder.smart_reminder"
+            android:targetClass="com.smartreminder.smart_reminder.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_tracker"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_open_tracker_short"
+        android:shortcutLongLabel="@string/shortcut_open_tracker_long">
+        <intent
+            android:action="com.smartreminder.smart_reminder.ACTION_OPEN_TRACKER"
+            android:targetPackage="com.smartreminder.smart_reminder"
+            android:targetClass="com.smartreminder.smart_reminder.MainActivity" />
+    </shortcut>
+</shortcuts>

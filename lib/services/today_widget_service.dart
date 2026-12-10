@@ -2,15 +2,14 @@ import 'package:home_widget/home_widget.dart';
 
 import '../models/reminder.dart';
 import 'reminder_repository.dart';
+import 'settings_repository.dart';
 
 /// Pushes a short "what's next" summary to the Android home-screen widget.
 class TodayWidgetService {
   TodayWidgetService._();
 
   static const _provider = 'TodayWidgetProvider';
-  static const _weekdays = [
-    'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'
-  ];
+  static const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   static Future<void> refresh() async {
     try {
@@ -24,13 +23,22 @@ class TodayWidgetService {
       }
       upcoming.sort((a, b) => a.$1.compareTo(b.$1));
 
-      final lines = upcoming.take(3).map((e) {
-        return '${_stamp(e.$1, now)}  ${e.$2.title}';
-      }).toList();
-
-      final body = lines.isEmpty
-          ? 'Nothing in the next 2 days'
-          : lines.join('\n');
+      // When app lock is on, the user wants reminder content hidden until
+      // they authenticate — a home-screen widget in cleartext would defeat
+      // that, so fall back to a count with no titles/times.
+      final locked = SettingsRepository.instance.appLockEnabled;
+      final String body;
+      if (upcoming.isEmpty) {
+        body = 'Nothing in the next 2 days';
+      } else if (locked) {
+        body = 'Personal Tracker is locked\n'
+            '${upcoming.length} upcoming — open to view';
+      } else {
+        body = upcoming
+            .take(3)
+            .map((e) => '${_stamp(e.$1, now)}  ${e.$2.title}')
+            .join('\n');
+      }
       final title = 'Today · ${_weekdays[now.weekday - 1]} ${now.day}';
 
       await HomeWidget.saveWidgetData<String>('today_title', title);

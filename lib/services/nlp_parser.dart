@@ -60,18 +60,30 @@ class NlpParser {
   };
 
   static const Map<String, int> _monthMap = {
-    'jan': 1, 'january': 1,
-    'feb': 2, 'february': 2,
-    'mar': 3, 'march': 3,
-    'apr': 4, 'april': 4,
+    'jan': 1,
+    'january': 1,
+    'feb': 2,
+    'february': 2,
+    'mar': 3,
+    'march': 3,
+    'apr': 4,
+    'april': 4,
     'may': 5,
-    'jun': 6, 'june': 6,
-    'jul': 7, 'july': 7,
-    'aug': 8, 'august': 8,
-    'sep': 9, 'sept': 9, 'september': 9,
-    'oct': 10, 'october': 10,
-    'nov': 11, 'november': 11,
-    'dec': 12, 'december': 12,
+    'jun': 6,
+    'june': 6,
+    'jul': 7,
+    'july': 7,
+    'aug': 8,
+    'august': 8,
+    'sep': 9,
+    'sept': 9,
+    'september': 9,
+    'oct': 10,
+    'october': 10,
+    'nov': 11,
+    'november': 11,
+    'dec': 12,
+    'december': 12,
   };
 
   static final RegExp _hhmmRegex =
@@ -98,9 +110,18 @@ class NlpParser {
   );
 
   static const List<String> _fillerPhrases = [
-    'remind me to', 'reminder to', 'remind me', 'set a reminder to',
-    'set a reminder', 'i want to', 'i need to', 'i have to', 'please',
-    'note that', "don't forget to", 'do not forget to',
+    'remind me to',
+    'reminder to',
+    'remind me',
+    'set a reminder to',
+    'set a reminder',
+    'i want to',
+    'i need to',
+    'i have to',
+    'please',
+    'note that',
+    "don't forget to",
+    'do not forget to',
   ];
 
   /// Parses text typed in the "Reminders" (one-off) tab, e.g.
@@ -284,7 +305,9 @@ class NlpParser {
   static _WeekdaySpan? _extractDayOfMonth(String lower, {_TimeOfDay? exclude}) {
     for (final m in _dayOfMonthRegex.allMatches(lower)) {
       // Skip a number that's actually inside the matched time span.
-      if (exclude != null && m.start >= exclude.start && m.start < exclude.end) {
+      if (exclude != null &&
+          m.start >= exclude.start &&
+          m.start < exclude.end) {
         continue;
       }
       final value = int.parse(m.group(1)!);
@@ -414,9 +437,7 @@ class NlpParser {
     final sorted = [...removeSpans]..sort((a, b) => b.start.compareTo(a.start));
     var result = original;
     for (final span in sorted) {
-      if (span.start < 0 ||
-          span.end > result.length ||
-          span.start > span.end) {
+      if (span.start < 0 || span.end > result.length || span.start > span.end) {
         continue;
       }
       result = result.replaceRange(span.start, span.end, '');
@@ -434,8 +455,8 @@ class NlpParser {
     result = result.replaceAll(RegExp(r'\s+'), ' ').trim();
     result = result.replaceAll(
         RegExp(r'^(at|on|to|for|,|-)\s+', caseSensitive: false), '');
-    result = result
-        .replaceAll(RegExp(r'\s+(at|on|to|for)$', caseSensitive: false), '');
+    result = result.replaceAll(
+        RegExp(r'\s+(at|on|to|for)$', caseSensitive: false), '');
     result = result.trim();
 
     if (result.isEmpty) return 'Reminder';

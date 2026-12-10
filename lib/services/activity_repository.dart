@@ -1,13 +1,17 @@
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
+import 'hive_encryption.dart';
+
 /// The three activity views. Only [weekly] is directly editable — it's the
 /// single source of truth, entered day by day. [monthly] and [yearly] are
 /// read-only rollups computed from that same day-level data.
 enum ActivityPeriod { weekly, monthly, yearly }
 
-/// A column is either free text, or a Yes/No toggle (e.g. "Woke up early?").
-enum ActivityColumnType { text, yesNo }
+/// A column is free text, a Yes/No toggle (e.g. "Woke up early?"), a time of
+/// day (e.g. "What time did you wake up?"), a number of hours (e.g. "How
+/// many hours did you sleep?"), or a value spoken instead of typed each day.
+enum ActivityColumnType { text, yesNo, time, hour, voice }
 
 /// Local storage for the activity tracker: a single dynamic set of
 /// user-defined columns (e.g. "Morning food", "Morning food %"), one value
@@ -22,11 +26,12 @@ class ActivityRepository {
   static const _columnsKey = 'columns';
   static const _columnTypesKey = 'columnTypes';
   static const _weekNotePrefix = 'weeknote-';
+  static const _goalPrefix = 'goal_';
 
   late Box _box;
 
   Future<void> init() async {
-    _box = await Hive.openBox(_boxName);
+    _box = await HiveEncryption.openBox(_boxName);
   }
 
   ValueListenable<Box> listenable() => _box.listenable();
@@ -36,7 +41,13 @@ class ActivityRepository {
 
   ActivityColumnType columnType(String name) {
     final raw = _columnTypesMap()[name];
-    return raw == 'yesNo' ? ActivityColumnType.yesNo : ActivityColumnType.text;
+    return switch (raw) {
+      'yesNo' => ActivityColumnType.yesNo,
+      'time' => ActivityColumnType.time,
+      'hour' => ActivityColumnType.hour,
+      'voice' => ActivityColumnType.voice,
+      _ => ActivityColumnType.text,
+    };
   }
 
   Map<String, String> _columnTypesMap() => Map<String, String>.from(
@@ -54,12 +65,77 @@ class ActivityRepository {
     await _box.put(_columnTypesKey, types);
   }
 
+  /// Move the column at [oldIndex] to sit at [newIndex] — a straight drag
+  /// reorder (unlike [ReorderableListView]'s onReorder, [newIndex] is the
+  /// index it was dropped *on*, not adjusted for the removal). Every row's
+  /// cells are rendered by iterating this same list, so reordering it moves
+  /// each column's whole day-by-day line along with it.
+  Future<void> reorderColumns(int oldIndex, int newIndex) async {
+    final current = columns;
+    if (oldIndex < 0 ||
+        oldIndex >= current.length ||
+        newIndex < 0 ||
+        newIndex >= current.length ||
+        oldIndex == newIndex) {
+      return;
+    }
+    final moved = current.removeAt(oldIndex);
+    current.insert(newIndex, moved);
+    await _box.put(_columnsKey, current);
+  }
+
+  /// Rename a column in place — its position, type, goal and every saved
+  /// day's value move with it. No-op if [newName] is blank, unchanged, or
+  /// already used by another column.
+  Future<void> renameColumn(String oldName, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty || trimmed == oldName || columns.contains(trimmed)) {
+      return;
+    }
+    await _box.put(
+        _columnsKey, [for (final c in columns) c == oldName ? trimmed : c]);
+
+    final types = _columnTypesMap();
+    if (types.containsKey(oldName)) {
+      types[trimmed] = types.remove(oldName)!;
+      await _box.put(_columnTypesKey, types);
+    }
+
+    final goal = _box.get('$_goalPrefix$oldName');
+    if (goal != null) {
+      await _box.put('$_goalPrefix$trimmed', goal);
+      await _box.delete('$_goalPrefix$oldName');
+    }
+
+    for (final key in _box.keys.toList()) {
+      if (key is! String || _parseDateKey(key) == null) continue;
+      final row = Map<String, dynamic>.from(_box.get(key) as Map);
+      if (row.containsKey(oldName)) {
+        row[trimmed] = row.remove(oldName);
+        await _box.put(key, row);
+      }
+    }
+  }
+
   Future<void> removeColumn(String name) async {
     final current = columns..remove(name);
     await _box.put(_columnsKey, current);
     final types = _columnTypesMap()..remove(name);
     await _box.put(_columnTypesKey, types);
+    await _box.delete('$_goalPrefix$name');
   }
+
+  /// Optional numeric target for a column (e.g. "steps >= 8000"), only
+  /// meaningful for columns whose values turn out to be numbers. Null means
+  /// no goal set.
+  double? goalFor(String column) {
+    final raw = _box.get('$_goalPrefix$column') as String?;
+    return raw == null ? null : double.tryParse(raw);
+  }
+
+  Future<void> setGoal(String column, double? target) => target == null
+      ? _box.delete('$_goalPrefix$column')
+      : _box.put('$_goalPrefix$column', target.toString());
 
   /// Returns the saved value for [date] and [column], or an empty string.
   String getValue(DateTime date, String column) {
@@ -122,8 +198,7 @@ class ActivityRepository {
     return DateTime(year, month, day);
   }
 
-  String _dateKey(DateTime date) =>
-      '${date.year.toString().padLeft(4, '0')}-'
+  String _dateKey(DateTime date) => '${date.year.toString().padLeft(4, '0')}-'
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
 

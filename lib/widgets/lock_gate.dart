@@ -71,10 +71,9 @@ class _LockGateState extends State<LockGate> with WidgetsBindingObserver {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.lock_outline,
-                        size: 64,
-                        color: Theme.of(context).colorScheme.primary),
+                        size: 64, color: Theme.of(context).colorScheme.primary),
                     const SizedBox(height: 16),
-                    Text('Smart Reminder is locked',
+                    Text('Personal Tracker is locked',
                         style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 24),
                     FilledButton.icon(

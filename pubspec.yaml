@@ -22,6 +22,11 @@ dependencies:
   local_auth: ^2.3.0
   fl_chart: ^0.69.2
   home_widget: ^0.9.3
+  record: ^6.1.1
+  audioplayers: ^6.1.0
+  flutter_secure_storage: ^9.2.2
+  speech_to_text: ^7.4.0
+  image_picker: ^1.1.2
 
 dev_dependencies:
   flutter_test:
@@ -30,3 +35,27 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/brand/
+
+  # "Happy Hub" theme typefaces (SIL Open Font License, from Google Fonts).
+  fonts:
+    - family: Nunito
+      fonts:
+        - asset: assets/fonts/Nunito-400.ttf
+        - asset: assets/fonts/Nunito-600.ttf
+          weight: 600
+        - asset: assets/fonts/Nunito-700.ttf
+          weight: 700
+        - asset: assets/fonts/Nunito-800.ttf
+          weight: 800
+        - asset: assets/fonts/Nunito-900.ttf
+          weight: 900
+    - family: Fredoka
+      fonts:
+        - asset: assets/fonts/Fredoka-500.ttf
+          weight: 500
+        - asset: assets/fonts/Fredoka-600.ttf
+          weight: 600
+        - asset: assets/fonts/Fredoka-700.ttf
+          weight: 700

@@ -21,7 +21,7 @@ class AppLockService {
   Future<bool> authenticate() async {
     try {
       return await _auth.authenticate(
-        localizedReason: 'Unlock Smart Reminder',
+        localizedReason: 'Unlock Personal Tracker',
         options: const AuthenticationOptions(
           stickyAuth: true,
           biometricOnly: false,

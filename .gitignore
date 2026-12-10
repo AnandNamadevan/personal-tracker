@@ -44,5 +44,20 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Release signing — never commit the keystore or its passwords. Losing this
+# file means you can never publish an update to the same Play Store listing,
+# so back it up somewhere safe outside this repo (password manager, secure
+# cloud storage) as soon as it's created.
+/android/key.properties
+/android/*.jks
+/android/*.keystore
+
 # Widget Preview related
 .widget_preview/
+
+# Gradle reports
+/android/build/
+
+# Local Claude Code state
+/.claude/scheduled_tasks.lock
+/.claude/settings.local.json

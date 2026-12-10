@@ -1,3 +1,8 @@
 {
-    "java.configuration.updateBuildConfiguration": "interactive"
+    "java.configuration.updateBuildConfiguration": "interactive",
+    "java.jdt.ls.vmargs": "-XX:+UseParallelGC -XX:GCTimeRatio=4 -XX:AdaptiveSizePolicyWeight=90 -Dsun.zip.disableMemoryMapping=true -Xmx4G -Xms100m -Xlog:disable",
+    // The Java extension's own Gradle import of android/ runs alongside
+    // `flutter build` and corrupts ~/.gradle/caches/*/transforms
+    // ("immutable workspace ... have been modified"). Flutter doesn't need it.
+    "java.import.gradle.enabled": false
 }

@@ -54,8 +54,7 @@ class ActivityCsvExport {
     );
   }
 
-  static String _isoDate(DateTime d) =>
-      '${d.year.toString().padLeft(4, '0')}-'
+  static String _isoDate(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
       '${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}';
 
@@ -63,9 +62,15 @@ class ActivityCsvExport {
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
   static String _escape(String value) {
-    if (value.contains(',') || value.contains('"') || value.contains('\n')) {
-      return '"${value.replaceAll('"', '""')}"';
+    var v = value;
+    // Neutralise CSV/formula injection: a cell starting with one of these
+    // characters is executed as a formula by Excel/Sheets, not shown as text.
+    if (v.isNotEmpty && ('=+-@\t\r'.contains(v[0]))) {
+      v = "'$v";
     }
-    return value;
+    if (v.contains(',') || v.contains('"') || v.contains('\n')) {
+      return '"${v.replaceAll('"', '""')}"';
+    }
+    return v;
   }
 }

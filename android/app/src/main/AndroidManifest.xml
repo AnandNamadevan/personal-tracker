@@ -5,16 +5,34 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <!-- Yoga interval bell: keeps ringing with the screen off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+    <!-- Recording a voice clip to use as a reminder's alert sound. Audio is
+         saved on the device and never transmitted (the app has no INTERNET
+         permission). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Only needed on Android 9 and older to save that clip where the system
+         ringer can read it; Android 10+ uses scoped MediaStore instead. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28"/>
     <application
-        android:label="smart_reminder"
+        android:label="Personal Tracker"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:allowBackup="false">
         <service
             android:name="com.dexterous.flutterlocalnotifications.ForegroundService"
             android:exported="false"
             android:stopWithTask="false"/>
+        <service
+            android:name=".YogaTimerService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"/>
         <receiver
             android:exported="false"
             android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"/>
@@ -59,6 +77,18 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="text/plain"/>
             </intent-filter>
+            <!-- Long-press launcher-icon shortcuts (res/xml/shortcuts.xml) -->
+            <intent-filter>
+                <action android:name="com.smartreminder.smart_reminder.ACTION_ADD_REMINDER"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.smartreminder.smart_reminder.ACTION_OPEN_TRACKER"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts"/>
         </activity>
         <!-- "Today" home-screen widget -->
         <receiver
@@ -72,6 +102,57 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/today_widget_info"/>
         </receiver>
+
+        <!-- "Tracker" home-screen widget -->
+        <receiver
+            android:name=".TrackerWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="es.antonborri.home_widget.action.LAUNCH"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tracker_widget_info"/>
+        </receiver>
+
+        <!-- "Spending" home-screen widget -->
+        <receiver
+            android:name=".ExpenseWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="es.antonborri.home_widget.action.LAUNCH"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/expense_widget_info"/>
+        </receiver>
+
+        <!-- "Motivation" home-screen widget -->
+        <receiver
+            android:name=".MotivationWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+                <action android:name="es.antonborri.home_widget.action.LAUNCH"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/motivation_widget_info"/>
+        </receiver>
+
+        <!-- Quick Settings tile: "Add reminder" -->
+        <service
+            android:name=".QuickAddTileService"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="Add reminder"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE"/>
+            </intent-filter>
+        </service>
 
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

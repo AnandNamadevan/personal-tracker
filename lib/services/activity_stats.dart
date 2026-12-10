@@ -13,6 +13,8 @@ class ColumnStat {
   final double? average; // numeric columns only
   final List<double> series; // oldest -> newest
   final List<DateTime> seriesDates;
+  final double? goal; // user-set target, numeric columns only
+  final int? goalHitDays; // days in range that met [goal]
 
   const ColumnStat({
     required this.column,
@@ -24,6 +26,8 @@ class ColumnStat {
     required this.average,
     required this.series,
     required this.seriesDates,
+    this.goal,
+    this.goalHitDays,
   });
 
   bool get isNumeric => average != null;
@@ -50,6 +54,7 @@ class ActivityStats {
     final now = today ?? DateTime.now();
     final start = DateTime(from.year, from.month, from.day);
     final end = DateTime(to.year, to.month, to.day);
+    final goal = repo.goalFor(column);
 
     final series = <double>[];
     final seriesDates = <DateTime>[];
@@ -57,6 +62,7 @@ class ActivityStats {
     var yesCount = 0;
     final numbers = <double>[];
     var totalDays = 0;
+    var goalHitDays = 0;
 
     for (var d = start;
         !d.isAfter(end);
@@ -78,6 +84,7 @@ class ActivityStats {
         if (n != null) {
           numbers.add(n);
           series.add(n);
+          if (goal != null && n >= goal) goalHitDays++;
         } else {
           series.add(1); // non-numeric text: "logged" = 1
         }
@@ -96,6 +103,8 @@ class ActivityStats {
           : numbers.reduce((a, b) => a + b) / numbers.length,
       series: series,
       seriesDates: seriesDates,
+      goal: goal,
+      goalHitDays: goal == null ? null : goalHitDays,
     );
   }
 

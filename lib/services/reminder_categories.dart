@@ -1,5 +1,22 @@
 import 'package:flutter/material.dart';
 
+import '../models/reminder.dart';
+
+/// A bright, distinct colour per reminder type — used for list icons, empty
+/// states and accents so the app reads as colourful rather than monochrome.
+const Map<ReminderType, Color> _typeColors = {
+  ReminderType.once: Color(0xFF4C8DFF),
+  ReminderType.weekly: Color(0xFF9B6BFF),
+  ReminderType.daily: Color(0xFF17B5A6),
+  ReminderType.monthly: Color(0xFFFF8A3D),
+  ReminderType.everyNDays: Color(0xFF3FBF6F),
+  ReminderType.interval: Color(0xFF23C4E0),
+  ReminderType.birthday: Color(0xFFFF5C93),
+};
+
+Color reminderTypeColor(ReminderType type) =>
+    _typeColors[type] ?? const Color(0xFF4C8DFF);
+
 /// Optional labels a reminder can be tagged with. The list is a starting set;
 /// a reminder may also carry any custom string (kept from an old backup or a
 /// future editor) and still gets a stable colour.

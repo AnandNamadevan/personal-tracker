@@ -17,9 +17,10 @@ class WeeklySummaryService {
 
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final monday = today.subtract(Duration(days: now.weekday - 1));
+    final ws = settings.weekStart;
+    final monday = today.subtract(Duration(days: (today.weekday - ws) % 7));
     final sunday = monday.add(const Duration(days: 6));
-    // Wait until the week is essentially over (Sunday 6pm).
+    // Wait until the week is essentially over (last day 6pm).
     final showFrom = DateTime(sunday.year, sunday.month, sunday.day, 18);
     if (now.isBefore(showFrom)) return;
 
